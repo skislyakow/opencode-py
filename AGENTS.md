@@ -40,16 +40,18 @@ opencode-py/
 │   ├── _logs.py               # Logging via OPENCODE_LOG env var
 │   ├── _stream_events.py       # Typed Pydantic models for all SSE events (~75 types)
 │   ├── _tools.py              # ToolExecutor — run tools locally with permissions
-│   ├── _v2.py                 # opencode 2.x adapter: auth, /api paths, envelopes, SSE, polling
+│   ├── _v2.py                 # opencode 2.x adapter: auth, /api paths, envelopes, SSE, polling, permissions
+│   ├── _v2_generated.py       # generated low-level v2 endpoints (58 operations, do not edit)
 │   ├── _errors.py             # Typed exception hierarchy (10+ classes)
 │   └── py.typed               # PEP 561 marker for type checkers
 ├── tests/
 │   ├── test_client.py         # 11 unit tests (sync, httpx MockTransport)
 │   ├── test_async_client.py   # 11 unit tests (async, httpx MockTransport)
 │   ├── test_opencode.py       # 9 tests (resolve_model, keep, structured, format)
-│   └── test_v2_client.py      # 9 tests (auth, /api paths, envelopes, polling, SSE)
+│   ├── test_v2_client.py      # 12 tests (auth, paths, envelopes, polling, SSE, generated, permissions)
 ├── scripts/
-│   └── check-upstream.py      # Compare openapi.json with upstream GitHub
+│   ├── check-upstream.py      # Compare openapi.json with upstream GitHub (currently 404)
+│   └── generate_v2_client.py  # Generate _v2_generated.py from an OpenAPI spec
 ├── demo.py                    # Live demo (38 endpoint checks)
 ├── live.py                    # Interactive multi-turn dialog (sync)
 ├── live_async.py              # Interactive multi-turn dialog (async)
@@ -102,7 +104,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `StreamResult` / `AsyncStreamResult` — `ask_stream(collect=True)` returns iterable wrapper with `.events` and `.text`
 - 38/38 live endpoints tested against opencode v1.17.13
 - **opencode 2.x support (v0.9.0)** — auto-detected at startup: server password from stdout → Basic Auth, `/api/*` prefix, `{"data": ...}` envelopes, flat prompt body, v2 SSE events (`session.text.delta`, `session.step.ended`); `V2Client`/`AsyncV2Client` exported; v1 path untouched
-- 72/72 unit tests passing (sync + async), including 9 v2 adapter tests
+- 75/75 unit tests passing (sync + async), including 12 v2 adapter tests
 - Live v2 smoke: `python test_live_v2.py` — 9/9 checks OK against opencode 2.2.7; v1.19.6 regression confirmed
 - `StreamResult` / `AsyncStreamResult` — wrappers for `ask_stream(collect=True)` exposing `.events` and `.text`
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
@@ -128,7 +130,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 
 6. ~~**No upstream monitoring**~~ **DONE**: `scripts/check-upstream.py` fetches upstream (note: upstream removed the static `openapi.json` in v2, so the script currently 404s — see item 8).
 
-7. **v2 low-level endpoints** — the 100+ hand-written v1 endpoint wrappers (files, VCS, LSP, tools, workspace, etc.) are not ported to v2; v2 currently covers health, sessions, prompts, messages, providers, models, config and streaming. `auto_tools=True` still targets the v1 API.
+7. **v1 helper methods on v2** — the 100+ hand-written v1 endpoint wrappers (files, VCS, LSP, tools, workspace, etc.) still target 1.x. On 2.x use the 58 generated `v2_api_*` methods from `_v2_generated.py` (regenerate with `scripts/generate_v2_client.py`). `auto_tools=True` now works on 2.x via server-side tool execution + permission replies.
 
 8. **`scripts/check-upstream.py` 404** — upstream no longer commits `packages/sdk/openapi.json` (v2 generates clients from `httpapi-codegen`). Either generate the spec from the local clone or point the script at the new generated source.
 
@@ -148,7 +150,12 @@ Session.prompt()
   → POST /api/session/{id}/prompt {"text": ..., "delivery": "steer"}
   → poll GET /api/session/{id}/message until text/finish
 ask_stream()
-  → GET /api/event SSE → session.text.delta / session.step.ended
+  → GET /api/event SSE → session.text.delta / session.execution.succeeded
+Session.ask(auto_tools=True)
+  → same prompt + SSE
+  → permission.asked → POST /api/session/{id}/permission/{req}/reply {"reply": "once"|"reject"}
+  → tools executed by the server (ToolExecutor policy only decides permissions)
+_low-level: V2Client mixes in _v2_generated.py (58 v2_api_* methods)
 ```
 
 ### Opencode (high-level, context manager)

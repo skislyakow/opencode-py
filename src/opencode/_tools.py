@@ -38,6 +38,12 @@ class ToolExecutor:
         self._confirm = confirm or _default_confirm
         self._workdir = workdir
 
+    def permission_for(self, tool_name: str) -> Permission:
+        return self._permissions.get(tool_name, PERMIT_ALLOW)
+
+    def confirm_tool(self, tool_name: str, tool_input: dict[str, Any]) -> bool:
+        return self._confirm(tool_name, tool_input)
+
     def execute(self, tool_name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
         permit = self._permissions.get(tool_name, PERMIT_ALLOW)
         if permit == PERMIT_DENY:

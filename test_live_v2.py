@@ -35,6 +35,13 @@ def main() -> None:
             lambda: "".join(ai.ask_stream("Reply with just: STREAM", session=session)),
         )
         check("collect", lambda: ai.ask("Reply with just: COLLECT", collect=True).text)
+        check(
+            "auto_tools (server-side bash)",
+            lambda: ai.ask(
+                "Run the bash command `echo LIVE_V2` and report its output.",
+                auto_tools=True,
+            )[:120],
+        )
 
     async def async_checks() -> None:
         async with AsyncOpendcode(client_timeout=120) as ai:

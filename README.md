@@ -56,10 +56,28 @@ server = create_opencode_server()  # password captured automatically
 client = V2Client(base_url=server.url, password=server.password)
 ```
 
-**Current v2 limitations:** `ask_stream()` and `Session.prompt()` work, but
-server-side tool execution (`auto_tools=True`) and the low-level v1-only
-endpoints (files, VCS, LSP, etc.) still target the 1.x API. Use `1.19.x` if
-you depend on those.
+All 58 `/api/*` operations from the spec are available as generated low-level
+methods (`v2_api_*`), so v2 has full low-level coverage:
+
+```python
+with Opencode() as ai:
+    location = ai.client.v2_api_location_get()
+    session = ai.client.v2_api_session_create({"agent": "build"})["data"]
+    ai.client.v2_api_session_get(session["id"])
+```
+
+Regenerate them after an opencode update:
+
+```bash
+python scripts/generate_v2_client.py path/to/openapi.json
+```
+
+`auto_tools=True` works on v2 too: tools are executed by the server, and
+permission requests are answered according to the `ToolExecutor` policy
+(`allow` → `once`, `deny` → `reject`, `ask` → confirm callback).
+
+**Current v2 limitation:** the original v1 helper methods (files, VCS, LSP,
+etc.) still target the 1.x API; use the generated `v2_api_*` equivalents on 2.x.
 
 Run `python test_live_v2.py` for a live smoke test against an installed v2
 (requires a working model/provider configuration).

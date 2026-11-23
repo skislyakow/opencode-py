@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any, cast
 
 import httpx
@@ -20,6 +20,7 @@ from opencode._async_client import AsyncOpendcodeClient
 from opencode._client import OpencodeClient
 from opencode._errors import OpencodeError
 from opencode._response_models import HealthResponse, SessionResponse, V1SessionResponse
+from opencode._v2_generated import AsyncV2GeneratedEndpoints, V2GeneratedEndpoints
 
 
 def is_v2_client(client: Any) -> bool:
@@ -111,7 +112,7 @@ def _to_v1_response(
     return V1SessionResponse(parts=parts, info=info)
 
 
-class V2Client(OpencodeClient):
+class V2Client(V2GeneratedEndpoints, OpencodeClient):
     """Sync client for the opencode 2.x HTTP API."""
 
     is_v2 = True
@@ -212,7 +213,7 @@ class V2Client(OpencodeClient):
         return V2Client(**defaults)
 
 
-class AsyncV2Client(AsyncOpendcodeClient):
+class AsyncV2Client(AsyncV2GeneratedEndpoints, AsyncOpendcodeClient):
     """Async client for the opencode 2.x HTTP API."""
 
     is_v2 = True
@@ -345,11 +346,7 @@ def v2_stream_events(
             kind = event.get("type", "")
             if kind == "session.text.delta" and data.get("delta"):
                 yield cast(str, data["delta"])
-            elif kind in (
-                "session.step.ended",
-                "session.execution.succeeded",
-                "session.execution.failed",
-            ):
+            elif kind in ("session.execution.succeeded", "session.execution.failed"):
                 break
     finally:
         response.close()
@@ -384,11 +381,132 @@ async def async_v2_stream_events(
             kind = event.get("type", "")
             if kind == "session.text.delta" and data.get("delta"):
                 yield cast(str, data["delta"])
-            elif kind in (
-                "session.step.ended",
-                "session.execution.succeeded",
-                "session.execution.failed",
-            ):
+            elif kind in ("session.execution.succeeded", "session.execution.failed"):
                 break
     finally:
         await response.aclose()
+
+
+def _permission_tool(data: dict[str, Any]) -> str:
+    tool = data.get("tool")
+    if isinstance(tool, dict) and tool.get("name"):
+        return str(tool["name"])
+    return str(data.get("action") or data.get("permission") or "unknown")
+
+
+def _permission_payload(data: dict[str, Any]) -> dict[str, Any]:
+    payload = data.get("input") or data.get("metadata") or {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def v2_ask(
+    client: OpencodeClient,
+    session_id: str,
+    text: str,
+    decide: Callable[[str, dict[str, Any]], str] | None = None,
+    *,
+    timeout: float = 300.0,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Prompt with automatic permission replies; returns message and raw events."""
+    response = client.event_subscribe()
+    client.v2_session_prompt(session_id, {"text": text})
+    events: list[dict[str, Any]] = []
+    chunks: list[str] = []
+    deadline = time.monotonic() + timeout
+    try:
+        for line in response.iter_lines():
+            if time.monotonic() > deadline:
+                break
+            if not line.startswith("data: "):
+                continue
+            try:
+                event = json.loads(line[6:])
+            except json.JSONDecodeError:
+                continue
+            events.append(event)
+            data = event.get("data") or {}
+            if data.get("sessionID") not in (None, session_id):
+                continue
+            kind = event.get("type", "")
+            if kind.endswith("permission.asked"):
+                request_id = data.get("id") or data.get("requestID")
+                if request_id:
+                    tool = _permission_tool(data)
+                    reply = (
+                        decide(tool, _permission_payload(data)) if decide else "once"
+                    )
+                    client._request(
+                        "POST",
+                        f"/api/session/{session_id}/permission/{request_id}/reply",
+                        json_body={"reply": reply},
+                    )
+            elif kind == "session.step.started":
+                chunks.clear()
+            elif kind == "session.text.delta" and data.get("delta"):
+                chunks.append(str(data["delta"]))
+            elif kind in ("session.execution.succeeded", "session.execution.failed"):
+                break
+    finally:
+        response.close()
+    message: dict[str, Any] = {
+        "id": "",
+        "type": "assistant",
+        "content": [{"type": "text", "text": "".join(chunks)}],
+    }
+    return message, events
+
+
+async def async_v2_ask(
+    client: AsyncOpendcodeClient,
+    session_id: str,
+    text: str,
+    decide: Callable[[str, dict[str, Any]], str] | None = None,
+    *,
+    timeout: float = 300.0,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    response = await client.event_subscribe()
+    await client.v2_session_prompt(session_id, {"text": text})
+    events: list[dict[str, Any]] = []
+    chunks: list[str] = []
+    deadline = time.monotonic() + timeout
+    try:
+        async for line in response.aiter_lines():
+            if time.monotonic() > deadline:
+                break
+            if not line.startswith("data: "):
+                continue
+            try:
+                event = json.loads(line[6:])
+            except json.JSONDecodeError:
+                continue
+            events.append(event)
+            data = event.get("data") or {}
+            if data.get("sessionID") not in (None, session_id):
+                continue
+            kind = event.get("type", "")
+            if kind.endswith("permission.asked"):
+                request_id = data.get("id") or data.get("requestID")
+                if request_id:
+                    tool = _permission_tool(data)
+                    reply = (
+                        decide(tool, _permission_payload(data)) if decide else "once"
+                    )
+                    await client._request(
+                        "POST",
+                        f"/api/session/{session_id}/permission/{request_id}/reply",
+                        json_body={"reply": reply},
+                    )
+            elif kind == "session.step.started":
+                chunks.clear()
+            elif kind == "session.text.delta" and data.get("delta"):
+                chunks.append(str(data["delta"]))
+            elif kind in ("session.execution.succeeded", "session.execution.failed"):
+                break
+    finally:
+        await response.aclose()
+    message: dict[str, Any] = {
+        "id": "",
+        "type": "assistant",
+        "content": [{"type": "text", "text": "".join(chunks)}],
+    }
+    return message, events

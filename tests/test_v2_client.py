@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-from opencode import AsyncV2Client, V2Client
+from opencode import AsyncV2Client, Session, ToolExecutor, V2Client
 from opencode._response_models import V1SessionResponse
 from opencode._v2 import (
     async_v2_stream_events,
@@ -214,3 +214,75 @@ async def test_async_v2_stream_events() -> None:
     chunks = [chunk async for chunk in async_v2_stream_events(client, "ses_1", "hi")]
     assert chunks == ["Hi"]
     await client.close()
+
+
+def test_generated_endpoints_are_available() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"data": {"id": "ses_1"}})
+
+    client = _client(handler)
+    assert client.v2_api_session_get("ses_1") == {"id": "ses_1"}
+    assert seen["url"] == "http://test/api/session/ses_1"
+    client.v2_api_session_permission_reply("ses_1", "per_1", {"reply": "once"})
+    assert seen["url"] == "http://test/api/session/ses_1/permission/per_1/reply"
+
+
+def test_v2_ask_auto_allows_tools() -> None:
+    replies: list[dict[str, Any]] = []
+    sse = (
+        'data: {"type":"session.step.started","data":{"sessionID":"ses_1"}}\n\n'
+        'data: {"type":"permission.asked","data":{"sessionID":"ses_1","id":"per_1",'
+        '"action":"bash","tool":{"name":"bash"},"input":{"command":"echo hi"}}}\n\n'
+        'data: {"type":"session.text.delta","data":{"sessionID":"ses_1","delta":"DONE"}}\n\n'
+        'data: {"type":"session.execution.succeeded","data":{"sessionID":"ses_1"}}\n\n'
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/event"):
+            return httpx.Response(
+                200, text=sse, headers={"content-type": "text/event-stream"}
+            )
+        if "/permission/" in request.url.path:
+            replies.append(json.loads(request.content))
+        return httpx.Response(200, json={"data": {"id": "msg_1"}})
+
+    client = _client(handler)
+    session = Session(client, "ses_1")
+    result = session.ask(
+        "run command",
+        tool_executor=ToolExecutor(permissions={"bash": "allow"}),
+        quiet=True,
+    )
+    assert result["content"][0]["text"] == "DONE"
+    assert replies == [{"reply": "once"}]
+
+
+def test_v2_ask_rejects_denied_tools() -> None:
+    replies: list[dict[str, Any]] = []
+    sse = (
+        'data: {"type":"permission.asked","data":{"sessionID":"ses_1","id":"per_2",'
+        '"action":"bash"}}\n\n'
+        'data: {"type":"session.execution.succeeded","data":{"sessionID":"ses_1"}}\n\n'
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/event"):
+            return httpx.Response(
+                200, text=sse, headers={"content-type": "text/event-stream"}
+            )
+        if "/permission/" in request.url.path:
+            replies.append(json.loads(request.content))
+        return httpx.Response(200, json={"data": {"id": "msg_1"}})
+
+    client = _client(handler)
+    result = Session(client, "ses_1").ask(
+        "run command",
+        tool_executor=ToolExecutor(permissions={"bash": "deny"}),
+        quiet=True,
+        collect=True,
+    )
+    assert replies == [{"reply": "reject"}]
+    assert result.text == ""

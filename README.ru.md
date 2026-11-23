@@ -45,7 +45,24 @@ with Opencode() as ai:
     print(ai.ask("Привет"))
 ```
 
-**Ограничения v2:** `ask_stream()` и `Session.prompt()` работают, но серверное выполнение инструментов (`auto_tools=True`) и низкоуровневые методы 1.x (файлы, VCS, LSP и др.) пока ориентированы на 1.x. Если они нужны — используйте `1.19.x`.
+Все 58 операций `/api/*` из спецификации доступны как сгенерированные низкоуровневые методы `v2_api_*`:
+
+```python
+with Opencode() as ai:
+    location = ai.client.v2_api_location_get()
+    session = ai.client.v2_api_session_create({"agent": "build"})["data"]
+    ai.client.v2_api_session_get(session["id"])
+```
+
+После обновления opencode перегенерируйте их:
+
+```bash
+python scripts/generate_v2_client.py path/to/openapi.json
+```
+
+`auto_tools=True` тоже работает на v2: инструменты выполняет сервер, а запросы разрешений SDK отвечает по политике `ToolExecutor` (`allow` → `once`, `deny` → `reject`, `ask` → callback подтверждения).
+
+**Ограничение v2:** собственные методы 1.x (файлы, VCS, LSP и др.) по-прежнему ориентированы на 1.x — на 2.x используйте `v2_api_*`.
 
 Для проверки: `python test_live_v2.py` (нужен установленный opencode 2.x и рабочая модель).
 

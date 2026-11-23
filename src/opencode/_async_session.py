@@ -176,6 +176,28 @@ class AsyncSession:
     ) -> OpencodeResponse | SessionMessage:
         if tool_executor is None:
             tool_executor = ToolExecutor()
+
+        if is_v2_client(self._client):
+            from opencode._v2 import async_v2_ask
+
+            def decide(action: str, payload: dict[str, Any]) -> str:
+                permit = tool_executor.permission_for(action)
+                if permit == "deny":
+                    return "reject"
+                if permit == "ask":
+                    return (
+                        "once"
+                        if tool_executor.confirm_tool(action, payload)
+                        else "reject"
+                    )
+                return "once"
+
+            message, events = await async_v2_ask(self._client, self.id, text, decide)
+            result_msg = cast(SessionMessage, message)
+            if collect:
+                return OpencodeResponse(text=_extract_text(result_msg), events=events)
+            return result_msg
+
         parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
         if files:
             parts.extend(files)

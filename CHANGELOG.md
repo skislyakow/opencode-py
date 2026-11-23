@@ -7,8 +7,11 @@
 - feat(client): `password`/`username` options on sync and async clients; `V2Client`/`AsyncV2Client` exported
 - feat(stream): sync/async streaming adapted to `session.text.delta` and `session.step.ended` events
 - fix(session): skip the v1-only SSE prompt path when connected to a v2 server; poll messages until real text or finish marker
-- test(v2): 9 unit tests for auth, paths, envelopes, polling and streaming; `test_live_v2.py` live smoke test
-- docs(readme): document v1/v2 version matrix and limitations
+- feat(v2): server-side tool execution — permission requests are auto-replied according to `ToolExecutor` policy ("once"/"reject"), so `auto_tools=True` now works on 2.x
+- feat(client): 58 generated low-level `/api/*` methods (`V2GeneratedEndpoints`/`AsyncV2GeneratedEndpoints`) via `scripts/generate_v2_client.py`
+- feat(tools): `ToolExecutor.permission_for()` and `confirm_tool()` public helpers
+- test(v2): 12 unit tests for auth, paths, envelopes, polling, streaming, generated endpoints and permissions; `test_live_v2.py` live smoke test
+- docs(readme): document v1/v2 version matrix, generated endpoints and limitations
 
 ## v0.5.1 (2026-07-05)
 
