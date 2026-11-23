@@ -7,6 +7,7 @@ from opencode._models import SessionMessage
 from opencode._opencode import _extract_text
 from opencode._response_models import OpencodeResponse, V1SessionResponse
 from opencode._tools import ToolExecutor
+from opencode._v2 import is_v2_client
 
 
 class AsyncSession:
@@ -111,7 +112,12 @@ class AsyncSession:
         collect: bool = False,
     ) -> OpencodeResponse | SessionMessage:
         # Try V2 + SSE first (unless model/format specified)
-        if wait and model is None and format is None:
+        if (
+            wait
+            and model is None
+            and format is None
+            and not is_v2_client(self._client)
+        ):
             v2_result = await self._prompt_v2(
                 text, files=files, agents=agents, references=references, timeout=poll_timeout,
             )

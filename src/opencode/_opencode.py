@@ -10,6 +10,7 @@ from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, StreamResult
 from opencode._server import OpencodeServer, create_opencode_server
 from opencode._session import Session
+from opencode._v2 import V2Client, is_v2_client, v2_stream_events
 
 _opencode_state: dict[str, Any] = {}
 
@@ -81,12 +82,21 @@ class Opencode:
             config=self._config,
             opencode_binary=self._opencode_binary,
         )
-        client = OpencodeClient(
-            base_url=server.url,
-            directory=self._directory,
-            workspace=self._workspace,
-            timeout=self._client_timeout,
-        )
+        if getattr(server, "is_v2", False):
+            client: OpencodeClient = V2Client(
+                base_url=server.url,
+                directory=self._directory,
+                workspace=self._workspace,
+                timeout=self._client_timeout,
+                password=server.password,
+            )
+        else:
+            client = OpencodeClient(
+                base_url=server.url,
+                directory=self._directory,
+                workspace=self._workspace,
+                timeout=self._client_timeout,
+            )
         self._server = server
         self._client = client
 
@@ -185,6 +195,14 @@ class Opencode:
 
         if session is None:
             session = self.create_session()
+
+        client = self.client
+        if is_v2_client(client):
+            raw = v2_stream_events(client, session.id, prompt, collect=collect)
+            if collect:
+                return StreamResult(raw)
+            return cast(Iterator[str], raw)
+
         # Use V1 synchronous prompt — the response events arrive via /event
         body: dict[str, Any] = {"parts": [{"type": "text", "text": prompt}]}
         resolved = self._resolve_model()

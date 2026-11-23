@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 0.7.0
+**Current version**: 0.9.0
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -40,19 +40,22 @@ opencode-py/
 │   ├── _logs.py               # Logging via OPENCODE_LOG env var
 │   ├── _stream_events.py       # Typed Pydantic models for all SSE events (~75 types)
 │   ├── _tools.py              # ToolExecutor — run tools locally with permissions
+│   ├── _v2.py                 # opencode 2.x adapter: auth, /api paths, envelopes, SSE, polling
 │   ├── _errors.py             # Typed exception hierarchy (10+ classes)
 │   └── py.typed               # PEP 561 marker for type checkers
 ├── tests/
 │   ├── test_client.py         # 11 unit tests (sync, httpx MockTransport)
 │   ├── test_async_client.py   # 11 unit tests (async, httpx MockTransport)
-│   └── test_opencode.py       # 9 tests (resolve_model, keep, structured, format)
+│   ├── test_opencode.py       # 9 tests (resolve_model, keep, structured, format)
+│   └── test_v2_client.py      # 9 tests (auth, /api paths, envelopes, polling, SSE)
 ├── scripts/
 │   └── check-upstream.py      # Compare openapi.json with upstream GitHub
 ├── demo.py                    # Live demo (38 endpoint checks)
 ├── live.py                    # Interactive multi-turn dialog (sync)
 ├── live_async.py              # Interactive multi-turn dialog (async)
 ├── live_streaming.py          # Streaming interactive dialog
-├── test_live.py               # Live integration test
+├── test_live.py               # Live integration test (v1 API)
+├── test_live_v2.py            # Live smoke test for opencode 2.x
 ├── web/
 │   ├── server.py              # Start opencode + proxy for web UI
 │   └── index.html             # Chat interface (vanilla JS)
@@ -98,7 +101,9 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
 - `StreamResult` / `AsyncStreamResult` — `ask_stream(collect=True)` returns iterable wrapper with `.events` and `.text`
 - 38/38 live endpoints tested against opencode v1.17.13
-- 61/61 unit tests passing (sync + async)
+- **opencode 2.x support (v0.9.0)** — auto-detected at startup: server password from stdout → Basic Auth, `/api/*` prefix, `{"data": ...}` envelopes, flat prompt body, v2 SSE events (`session.text.delta`, `session.step.ended`); `V2Client`/`AsyncV2Client` exported; v1 path untouched
+- 72/72 unit tests passing (sync + async), including 9 v2 adapter tests
+- Live v2 smoke: `python test_live_v2.py` — 9/9 checks OK against opencode 2.2.7; v1.19.6 regression confirmed
 - `StreamResult` / `AsyncStreamResult` — wrappers for `ask_stream(collect=True)` exposing `.events` and `.text`
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `live.py`, `live_async.py`, `live_streaming.py`, `live_raw.py`, `live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
@@ -121,9 +126,30 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 
 5. **Streaming delta format** — `ask_stream()` reads SSE events via `/event` but delta format may differ between server versions. Current implementation tested against opencode v1.17.13.
 
-6. ~~**No upstream monitoring**~~ **DONE**: `scripts/check-upstream.py` fetches upstream.
+6. ~~**No upstream monitoring**~~ **DONE**: `scripts/check-upstream.py` fetches upstream (note: upstream removed the static `openapi.json` in v2, so the script currently 404s — see item 8).
+
+7. **v2 low-level endpoints** — the 100+ hand-written v1 endpoint wrappers (files, VCS, LSP, tools, workspace, etc.) are not ported to v2; v2 currently covers health, sessions, prompts, messages, providers, models, config and streaming. `auto_tools=True` still targets the v1 API.
+
+8. **`scripts/check-upstream.py` 404** — upstream no longer commits `packages/sdk/openapi.json` (v2 generates clients from `httpapi-codegen`). Either generate the spec from the local clone or point the script at the new generated source.
 
 ## Architecture
+
+### v2 adapter (v0.9.0)
+```
+create_opencode_server()
+  → reads "server password ..." from stdout (or OPENCODE_SERVER_PASSWORD)
+  → detects v2 (password line / /api/location probe)
+Opencode.start()
+  → V2Client(base_url, password)
+  → _v2_path(): "/session" → "/api/session"
+  → Basic Auth header on every request
+  → unwrap {"data": ...}
+Session.prompt()
+  → POST /api/session/{id}/prompt {"text": ..., "delivery": "steer"}
+  → poll GET /api/session/{id}/message until text/finish
+ask_stream()
+  → GET /api/event SSE → session.text.delta / session.step.ended
+```
 
 ### Opencode (high-level, context manager)
 ```

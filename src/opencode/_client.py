@@ -94,6 +94,8 @@ class OpencodeClient:
         timeout: float = 300.0,
         max_retries: int = DEFAULT_MAX_RETRIES,
         httpx_client: httpx.Client | None = None,
+        password: str | None = None,
+        username: str = "opencode",
     ):
         self.base_url = base_url.rstrip("/")
         self.directory = directory
@@ -102,6 +104,14 @@ class OpencodeClient:
         self._max_retries = max_retries
         self._client = httpx_client or httpx.Client(timeout=httpx.Timeout(timeout))
         self._raw_mode = False
+        self._password = password
+        self._username = username
+        self._auth_headers: dict[str, str] = {}
+        if password:
+            import base64
+
+            token = base64.b64encode(f"{username}:{password}".encode()).decode()
+            self._auth_headers["Authorization"] = f"Basic {token}"
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -294,7 +304,7 @@ class OpencodeClient:
         if extra_query:
             params = {**params, **extra_query}
 
-        hdrs = {"Content-Type": "application/json", **(headers or {})}
+        hdrs = {"Content-Type": "application/json", **self._auth_headers, **(headers or {})}
         if extra_headers:
             hdrs = {**hdrs, **extra_headers}
 
@@ -353,7 +363,7 @@ class OpencodeClient:
     ) -> httpx.Response:
         url = self._build_url(path)
         params = self._merge_params(params)
-        hdrs = {"Content-Type": "application/json", **(headers or {})}
+        hdrs = {"Content-Type": "application/json", **self._auth_headers, **(headers or {})}
         request = self._client.build_request(
             method, url, params=params, json=json_body, headers=hdrs
         )
@@ -379,6 +389,8 @@ class OpencodeClient:
         directory: str | None | NotGiven = NOT_GIVEN,
         workspace: str | None | NotGiven = NOT_GIVEN,
         httpx_client: httpx.Client | None | NotGiven = NOT_GIVEN,
+        password: str | None | NotGiven = NOT_GIVEN,
+        username: str | NotGiven = NOT_GIVEN,
     ) -> OpencodeClient:
         return OpencodeClient(
             base_url=self.base_url if is_given(base_url) else cast(str, base_url),
@@ -389,6 +401,8 @@ class OpencodeClient:
             httpx_client=(
                 self._client if is_given(httpx_client) else cast(httpx.Client, httpx_client)
             ),
+            password=self._password if is_given(password) else cast(str | None, password),
+            username=self._username if is_given(username) else cast(str, username),
         )
 
     def with_options(self, **kwargs: Any) -> OpencodeClient:

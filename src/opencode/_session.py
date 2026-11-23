@@ -6,6 +6,7 @@ from opencode._client import OpencodeClient
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, V1SessionResponse
 from opencode._tools import ToolExecutor
+from opencode._v2 import is_v2_client
 
 
 class Session:
@@ -113,7 +114,12 @@ class Session:
         collect: bool = False,
     ) -> OpencodeResponse | SessionMessage:
         # Try V2 + SSE first (unless model/format specified — not supported by V2)
-        if wait and model is None and format is None:
+        if (
+            wait
+            and model is None
+            and format is None
+            and not is_v2_client(self._client)
+        ):
             v2_result = self._prompt_v2(
                 text, files=files, agents=agents, references=references, timeout=poll_timeout,
             )

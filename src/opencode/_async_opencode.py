@@ -10,6 +10,7 @@ from opencode._models import SessionMessage
 from opencode._opencode import _extract_text, _resolve_model
 from opencode._response_models import AsyncStreamResult, OpencodeResponse
 from opencode._server import OpencodeServer, create_opencode_server
+from opencode._v2 import AsyncV2Client, async_v2_stream_events, is_v2_client
 
 _async_opencode_state: dict[str, Any] = {}
 
@@ -66,12 +67,21 @@ class AsyncOpendcode:
             config=self._config,
             opencode_binary=self._opencode_binary,
         )
-        client = AsyncOpendcodeClient(
-            base_url=server.url,
-            directory=self._directory,
-            workspace=self._workspace,
-            timeout=self._client_timeout,
-        )
+        if getattr(server, "is_v2", False):
+            client: AsyncOpendcodeClient = AsyncV2Client(
+                base_url=server.url,
+                directory=self._directory,
+                workspace=self._workspace,
+                timeout=self._client_timeout,
+                password=server.password,
+            )
+        else:
+            client = AsyncOpendcodeClient(
+                base_url=server.url,
+                directory=self._directory,
+                workspace=self._workspace,
+                timeout=self._client_timeout,
+            )
         self._server = server
         self._client = client
 
@@ -165,6 +175,13 @@ class AsyncOpendcode:
         if session is None:
             # Caller must create session before passing it, or we use a workaround
             raise TypeError("session is required for async ask_stream")
+
+        client = self.client
+        if is_v2_client(client):
+            raw = async_v2_stream_events(client, session.id, prompt, collect=collect)
+            if collect:
+                return AsyncStreamResult(raw)
+            return cast(AsyncIterator[str], raw)
 
         async def gen() -> AsyncIterator[Any]:
             import httpx

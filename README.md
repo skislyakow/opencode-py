@@ -28,6 +28,42 @@ PATH version instead — no conflict.
 
 *See [Binary management](#binary-management) for details.*
 
+## opencode 2.x support
+
+The SDK works with **both** opencode 1.x and 2.x. The version is detected
+automatically at server startup:
+
+| opencode | Client | Notes |
+|----------|--------|-------|
+| 2.x (tested with 2.2.7) | `V2Client` / `AsyncV2Client` | Basic Auth password is read from the server output, `/api/*` routes and `data` envelopes are handled automatically |
+| 1.19.x (tested with 1.19.6) | `OpencodeClient` / `AsyncOpendcodeClient` | Original behavior; `1.17.x` cannot use the free tier (requires ≥1.18.0) |
+
+```python
+from opencode import Opencode
+
+with Opencode() as ai:
+    print(ai.server.is_v2)      # True for opencode 2.x
+    print(ai.client.health())   # ok=True
+    print(ai.ask("Hello"))
+```
+
+Direct clients can also be created explicitly:
+
+```python
+from opencode import V2Client, create_opencode_server
+
+server = create_opencode_server()  # password captured automatically
+client = V2Client(base_url=server.url, password=server.password)
+```
+
+**Current v2 limitations:** `ask_stream()` and `Session.prompt()` work, but
+server-side tool execution (`auto_tools=True`) and the low-level v1-only
+endpoints (files, VCS, LSP, etc.) still target the 1.x API. Use `1.19.x` if
+you depend on those.
+
+Run `python test_live_v2.py` for a live smoke test against an installed v2
+(requires a working model/provider configuration).
+
 ## CLI
 
 After installation, the `opencode-py` command is available **system-wide** from any directory:

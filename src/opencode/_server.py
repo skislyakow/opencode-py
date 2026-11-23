@@ -5,6 +5,7 @@ import os
 import re
 import socket
 import subprocess
+import threading
 import time
 from typing import Any
 
@@ -14,10 +15,19 @@ from opencode._process import stop
 
 
 class OpencodeServer:
-    def __init__(self, proc: subprocess.Popen[bytes], url: str, binary: str):
+    def __init__(
+        self,
+        proc: subprocess.Popen[bytes],
+        url: str,
+        binary: str,
+        password: str | None = None,
+        is_v2: bool = False,
+    ):
         self._proc = proc
         self.url = url
         self.binary = binary
+        self.password = password
+        self.is_v2 = is_v2
 
     def close(self) -> None:
         stop(self._proc)
@@ -60,32 +70,52 @@ def create_opencode_server(
         env=env,
     )
 
+    stdout_lines: list[str] = []
+
+    def _collect_stdout() -> None:
+        if proc.stdout:
+            for raw in proc.stdout:
+                stdout_lines.append(raw.decode("utf-8", errors="replace").strip())
+
+    threading.Thread(target=_collect_stdout, daemon=True).start()
+
+    env_password = os.environ.get("OPENCODE_SERVER_PASSWORD") or None
+    password = env_password
+    saw_password_line = False
     start_time = time.monotonic()
     output = ""
     url: str | None = None
+    index = 0
 
-    while time.monotonic() - start_time < timeout:
-        line = proc.stdout.readline() if proc.stdout else b""
-        if not line:
-            if proc.poll() is not None:
-                stderr_output = ""
-                if proc.stderr:
-                    stderr_output = proc.stderr.read().decode("utf-8", errors="replace")
-                raise RuntimeError(
-                    f"opencode exited with code {proc.returncode}"
-                    f"\nstdout: {output}"
-                    f"\nstderr: {stderr_output}"
-                )
-            time.sleep(0.05)
-            continue
-
-        decoded = line.decode("utf-8", errors="replace").strip()
-        output += decoded + "\n"
-
+    def _consume_line(decoded: str) -> None:
+        nonlocal url, password, saw_password_line, output
+        output_line = decoded + "\n"
+        output += output_line
         m = re.search(r"on\s+(https?://[^\s]+)", decoded)
         if m:
             url = m.group(1)
+        pw = re.search(r"server password (\S+)", decoded)
+        if pw:
+            password = pw.group(1)
+            saw_password_line = True
+
+    while time.monotonic() - start_time < timeout:
+        while index < len(stdout_lines):
+            decoded = stdout_lines[index]
+            index += 1
+            _consume_line(decoded)
+        if url:
             break
+        if proc.poll() is not None:
+            stderr_output = ""
+            if proc.stderr:
+                stderr_output = proc.stderr.read().decode("utf-8", errors="replace")
+            raise RuntimeError(
+                f"opencode exited with code {proc.returncode}"
+                f"\nstdout: {output}"
+                f"\nstderr: {stderr_output}"
+            )
+        time.sleep(0.05)
 
     if not url:
         stop(proc)
@@ -101,4 +131,31 @@ def create_opencode_server(
             f"\nstderr: {stderr_output}",
         )
 
-    return OpencodeServer(proc, url, binary)
+    # v2 prints a generated password right after the listening line.
+    if not password:
+        deadline = time.monotonic() + 0.75
+        while time.monotonic() < deadline and index < len(stdout_lines):
+            decoded = stdout_lines[index]
+            index += 1
+            _consume_line(decoded)
+            if password:
+                break
+
+    is_v2 = saw_password_line
+    if not is_v2 and password:
+        # A password supplied via env is also used by v1; probe to disambiguate.
+        import httpx
+
+        try:
+            probe = httpx.get(
+                f"{url}/api/location",
+                auth=("opencode", password),
+                timeout=2.0,
+            )
+            is_v2 = probe.status_code == 200 and "json" in probe.headers.get(
+                "content-type", ""
+            )
+        except Exception:
+            is_v2 = False
+
+    return OpencodeServer(proc, url, binary, password=password, is_v2=is_v2)

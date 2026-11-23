@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.0 (2026-11-23)
+
+- feat(v2): support opencode 2.x out of the box — Basic Auth from the generated password, `/api` routes, `{"data": ...}` envelopes, flat prompt body, v2 SSE events
+- feat(server): capture generated password at startup and detect v1 vs v2 automatically
+- feat(client): `password`/`username` options on sync and async clients; `V2Client`/`AsyncV2Client` exported
+- feat(stream): sync/async streaming adapted to `session.text.delta` and `session.step.ended` events
+- fix(session): skip the v1-only SSE prompt path when connected to a v2 server; poll messages until real text or finish marker
+- test(v2): 9 unit tests for auth, paths, envelopes, polling and streaming; `test_live_v2.py` live smoke test
+- docs(readme): document v1/v2 version matrix and limitations
+
 ## v0.5.1 (2026-07-05)
 
 - feat(client): add `session_delete_message()` endpoint (`DELETE /session/{sessionID}/message/{messageID}`) — low-level + `Session.delete_message()` / `AsyncSession.delete_message()` convenience methods
