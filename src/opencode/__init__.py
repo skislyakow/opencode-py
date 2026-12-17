@@ -13,6 +13,7 @@ from opencode._errors import (
     BinaryNotFoundError,
     ConflictError,
     InternalServerError,
+    ModelNotFoundError,
     NotFoundError,
     OpencodeError,
     PermissionDeniedError,
@@ -45,7 +46,11 @@ from opencode._stream_events import (
     MessageUpdatedProps,
     SessionStatusProps,
     StreamEvent,
+    ToolCallEvent,
+    ToolResultEvent,
+    iter_tool_events,
     parse_stream_event,
+    parse_typed_event,
 )
 from opencode._tools import ToolExecutor
 from opencode._v2 import AsyncV2Client, V2Client
@@ -81,6 +86,7 @@ __all__ = [
     "ConflictError",
     "InternalServerError",
     "NotFoundError",
+    "ModelNotFoundError",
     "Opencode",
     "OpencodeClient",
     "OpencodeError",
@@ -96,6 +102,9 @@ __all__ = [
     "MessageUpdatedProps",
     "SessionStatusProps",
     "StreamEvent",
+    "ToolCallEvent",
+    "ToolResultEvent",
+    "iter_tool_events",
     "ToolExecutor",
     "SessionInfo",
     "SessionMessage",
@@ -106,4 +115,5 @@ __all__ = [
     "create_opencode_server",
     "opencode",
     "parse_stream_event",
+    "parse_typed_event",
 ]

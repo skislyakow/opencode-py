@@ -79,6 +79,31 @@ permission requests are answered according to the `ToolExecutor` policy
 **Current v2 limitation:** the original v1 helper methods (files, VCS, LSP,
 etc.) still target the 1.x API; use the generated `v2_api_*` equivalents on 2.x.
 
+### Model and agent selection on v2
+
+The v2 prompt body carries text only — `model=` in the body is ignored by the
+server. Use the session switch endpoint instead; it keeps the conversation
+history, which is what a failover at the session boundary needs:
+
+```python
+with Opencode() as ai:
+    session = ai.create_session()
+    # Accepts "provider/model", {"providerID", "modelID"} or
+    # {"providerID", "id"}. Ollama models are waited for in the catalog.
+    session.use_model("ollama/qwen2.5:1.5b", timeout=15)
+    print(session.prompt("Hi"))
+
+    # Failover inside a kept conversation:
+    session.use_model("opencode/big-pickle")
+```
+
+`Opencode.ask(model=...)`, `Opencode.ask_stream(model=...)`,
+`AsyncOpendcode` equivalents, `create_session(model=...)` and
+`opencode(keep=True, model=...)` all route through the same helper. On v1,
+`model=` is still sent in the request body. `V2Client.session_update(model=...)`
+is a compatibility shim for `POST /api/session/{id}/model`; other fields raise
+`NotImplementedError` (v2 has no `PATCH /session/{id}`).
+
 Run `python test_live_v2.py` for a live smoke test against an installed v2
 (requires a working model/provider configuration).
 
@@ -154,18 +179,23 @@ with Opencode() as ai:
         print(chunk, end="")
     # After consumption:
     print(stream.text)     # full response text
-    print(stream.events)   # all raw SSE events
+    print(stream.events)   # list[StreamEvent] (typed, v1 and v2)
 ```
 
-V2 `Session.prompt()` also uses the `/event` SSE endpoint internally —
-it sends a non-blocking V2 prompt, subscribes to events, and waits for
-`session.next.step.ended` before assembling the response. V1 blocking prompt
-is used as a fallback when `model` or `format` is specified.
+`StreamEvent` normalizes both wire formats: 1.x `{type, properties}` and 2.x
+`{type, data}`. Typed properties are available via `.properties`, the original
+payload is kept in `.raw`, and `.canonical_type` maps v2 names to their 1.x
+equivalents (e.g. `session.text.delta` → `session.next.text.delta`).
+
+`Session.prompt()` uses the same `/event` SSE path on both v1 and v2: it sends
+a non-blocking prompt and waits for a terminal step/execution event. V1
+blocking prompt is used as a fallback when `model` or `format` is specified
+(or when the SSE path fails).
 
 #### Response with raw events (`collect`)
 
 All high-level methods accept `collect=True` to return an `OpendcodeResponse`
-dataclass containing both the response text and all raw SSE events:
+dataclass containing both the response text and typed SSE events:
 
 ```python
 from opencode import opencode
@@ -173,7 +203,7 @@ from opencode import opencode
 # Get text + raw events
 response = opencode("Hello", collect=True)
 print(response.text)       # "Hello! How can I help you?"
-print(response.events)     # all SSE events received during the prompt
+print(response.events)     # list[StreamEvent] received during the prompt
 ```
 
 ```python
@@ -233,13 +263,26 @@ This works for all ~75 event types: `message.updated`, `session.status`,
 `session.next.text.delta`, `permission.asked`, `question.asked`, `file.edited`,
 and more.
 
-> **Note**: The example above shows V1 blocking prompt (`session_send`).
-> V2 `Session.prompt()` internally uses `session.next.*` events
-> (`session.next.prompted`, `session.next.step.ended`, etc.) delivered
-> through the same `/event` SSE endpoint.
+> **Note**: The example above uses the V1 blocking prompt (`session_send`).
+> `Session.prompt()` instead subscribes to `/event` first and waits for a
+> terminal step/execution event; both `session.next.*` (1.x) and
+> `session.*` (2.x) names are accepted.
 
 Use `parse_typed_event()` for automatic property validation. See
 [`live_stream_events.py`](#interactive-dialog) for a complete demo.
+
+For TUI panels, `iter_tool_events()` reduces a mixed event log to just tool
+calls and their results (both `session.tool.*` and `session.next.tool.*`):
+
+```python
+from opencode import ToolCallEvent, iter_tool_events
+
+for item in iter_tool_events(response.events):
+    if isinstance(item, ToolCallEvent):
+        print("call", item.call_id, item.tool, item.input)
+    else:
+        print("result", item.call_id, item.output or item.error)
+```
 
 ### Conversations
 
@@ -252,9 +295,9 @@ with Opencode() as ai:
     print(f"AI: {msg2}")
 ```
 
-`Session.prompt()` uses V2 non-blocking prompt + SSE subscription for
-faster responses. Falls back to V1 blocking prompt when `model` or
-`format` is specified (e.g. structured output).
+`Session.prompt()` uses a non-blocking prompt + SSE subscription on both
+versions. It falls back to the blocking endpoint when `model` or `format` is
+specified (e.g. structured output) or when the SSE path fails.
 
 ### Session methods
 
@@ -606,7 +649,7 @@ async with AsyncOpendcode() as ai:
     stream = ai.ask_stream("Write a poem", collect=True)
     async for chunk in stream:
         print(chunk, end="")
-    print(stream.events)  # raw SSE events
+    print(stream.events)  # list[StreamEvent] (typed)
     print(stream.text)    # full response text
 ```
 
@@ -650,7 +693,7 @@ from opencode import OpencodeResponse
 
 response = session.prompt("Hello", collect=True)
 # response.text    -> str              (extracted response text)
-# response.events  -> list[StreamEvent]  (raw SSE events)
+# response.events  -> list[StreamEvent]  (typed; .raw holds original JSON)
 ```
 
 Returned by `Session.prompt()`, `Session.ask()`, `Opencode.ask()`,

@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any, cast
 
 from opencode._async_client import AsyncOpendcodeClient
 from opencode._models import SessionMessage
 from opencode._opencode import _extract_text
 from opencode._response_models import OpencodeResponse, V1SessionResponse
+from opencode._stream_events import StreamEvent, parse_typed_event
 from opencode._tools import ToolExecutor
-from opencode._v2 import is_v2_client
+from opencode._v2 import (
+    AsyncV2Client,
+    async_wait_for_model,
+    is_v2_client,
+    to_model_ref,
+    to_v1_model,
+    to_v2_model,
+)
 
 
 class AsyncSession:
@@ -24,13 +33,12 @@ class AsyncSession:
         agents: list[dict[str, Any]] | None = None,
         references: list[dict[str, Any]] | None = None,
         timeout: float = 600.0,
+        events: list[StreamEvent] | None = None,
     ) -> SessionMessage | None:
-        """V2 async prompt via SSE subscription. Returns None on failure (V1 fallback)."""
+        """Async v2 prompt via SSE; appends typed events when *events* is given."""
         import time as _time
 
         import httpx
-
-        from opencode._stream_events import parse_stream_event
 
         try:
             response = await self._client.event_subscribe()
@@ -56,18 +64,30 @@ class AsyncSession:
                 if not line.startswith("data: "):
                     continue
 
-                event = parse_stream_event(line[6:])
+                event = parse_typed_event(line[6:])
                 props = event.properties
 
                 sid = props.get("sessionID")
-                if sid is not None and sid != self.id:
+                if sid not in (None, "", self.id):
                     continue
+                if events is not None:
+                    events.append(event)
 
-                if event.type == "session.next.prompted":
+                if event.type in ("session.next.prompted", "session.prompted"):
+                    our_prompt_seen = True
+                elif sid == self.id:
                     our_prompt_seen = True
 
-                if event.type == "session.next.step.ended" and our_prompt_seen:
-                    _time.sleep(0.2)
+                if (
+                    event.type
+                    in (
+                        "session.next.step.ended",
+                        "session.execution.succeeded",
+                        "session.execution.failed",
+                    )
+                    and our_prompt_seen
+                ):
+                    await asyncio.sleep(0.2)
                     break
 
             if not our_prompt_seen:
@@ -111,20 +131,26 @@ class AsyncSession:
         poll_timeout: float = 600.0,
         collect: bool = False,
     ) -> OpencodeResponse | SessionMessage:
-        # Try V2 + SSE first (unless model/format specified)
-        if (
-            wait
-            and model is None
-            and format is None
-            and not is_v2_client(self._client)
-        ):
+        # SSE path works on both v1 and v2 servers.
+        if wait and model is None and format is None:
+            events: list[StreamEvent] = []
             v2_result = await self._prompt_v2(
-                text, files=files, agents=agents, references=references, timeout=poll_timeout,
+                text,
+                files=files,
+                agents=agents,
+                references=references,
+                timeout=poll_timeout,
+                events=events if collect else None,
             )
             if v2_result is not None:
                 if collect:
-                    return OpencodeResponse(text=_extract_text(v2_result))
+                    return OpencodeResponse(
+                        text=_extract_text(v2_result), events=events
+                    )
                 return v2_result
+
+        if model and is_v2_client(self._client):
+            await self.use_model(model)
 
         # Fall back to V1
         parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
@@ -176,6 +202,9 @@ class AsyncSession:
     ) -> OpencodeResponse | SessionMessage:
         if tool_executor is None:
             tool_executor = ToolExecutor()
+
+        if model and is_v2_client(self._client):
+            await self.use_model(model)
 
         if is_v2_client(self._client):
             from opencode._v2 import async_v2_ask
@@ -277,6 +306,27 @@ class AsyncSession:
             return result_msg
 
         raise RuntimeError(f"Tool loop exceeded {max_tool_rounds} rounds")
+
+    async def use_model(
+        self,
+        model: str | dict[str, str],
+        *,
+        wait_for_discovery: bool = True,
+        timeout: float = 15.0,
+    ) -> dict[str, str]:
+        """Async version of :meth:`Session.use_model`."""
+        is_v2 = is_v2_client(self._client)
+        if is_v2 and wait_for_discovery:
+            ref = await async_wait_for_model(self._client, model, timeout=timeout)
+        else:
+            ref = to_model_ref(model)
+        if is_v2:
+            await cast(AsyncV2Client, self._client).v2_api_session_switch_model(
+                self.id, {"model": to_v2_model(ref)}
+            )
+        else:
+            await self._client.session_update(self.id, model=to_v1_model(ref))
+        return ref
 
     async def messages(self, **kwargs: Any) -> Any:
         return await self._client.v2_session_messages(self.id, **kwargs)

@@ -90,5 +90,9 @@ class BinaryNotFoundError(OpencodeError):
     """Opencode binary not found on the system."""
 
 
+class ModelNotFoundError(OpencodeError):
+    """Requested model is not available on the connected server."""
+
+
 class ServerStartupTimeoutError(OpencodeError):
     """Server did not start within the expected timeout."""

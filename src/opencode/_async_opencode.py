@@ -107,12 +107,22 @@ class AsyncOpendcode:
     # High-level API
     # ------------------------------------------------------------------
 
-    async def create_session(self, agent: str | None = None, **kwargs: Any) -> AsyncSession:
+    async def create_session(
+        self,
+        agent: str | None = None,
+        model: str | None = None,
+        **kwargs: Any,
+    ) -> AsyncSession:
         if agent:
             kwargs["agent"] = agent
-        raw = await self.client.session_create(**kwargs)
-        sid = raw.id
-        return AsyncSession(self.client, sid)
+        client = self.client
+        if model and not is_v2_client(client):
+            kwargs["model"] = _resolve_model(model=model)
+        raw = await client.session_create(**kwargs)
+        session = AsyncSession(client, raw.id)
+        if model and is_v2_client(client):
+            await session.use_model(model)
+        return session
 
     async def ask(
         self,
@@ -121,21 +131,22 @@ class AsyncOpendcode:
         files: list[dict[str, Any]] | None = None,
         auto_tools: bool = False,
         agent: str | None = None,
+        model: str | None = None,
         format: dict[str, Any] | None = None,
         wait: bool = True,
         poll_interval: float = 0.5,
         poll_timeout: float = 600.0,
         collect: bool = False,
     ) -> str | OpencodeResponse:
+        resolved = _resolve_model(model=model or self._model, config=self._config)
         session = await self.create_session(agent=agent)
-        model = _resolve_model(model=self._model, config=self._config)
         if auto_tools:
             from opencode._tools import ToolExecutor
 
             msg = await session.ask(
                 prompt,
                 files=files,
-                model=model,
+                model=resolved,
                 format=format,
                 tool_executor=ToolExecutor(),
                 collect=collect,
@@ -145,7 +156,7 @@ class AsyncOpendcode:
                 prompt,
                 files=files,
                 wait=wait,
-                model=model,
+                model=resolved,
                 format=format,
                 poll_interval=poll_interval,
                 poll_timeout=poll_timeout,
@@ -162,6 +173,7 @@ class AsyncOpendcode:
         *,
         files: list[dict[str, Any]] | None = None,
         session: AsyncSession | None = None,
+        model: str | None = None,
         collect: bool = False,
     ) -> AsyncIterator[str]:
         from opencode._stream_events import (
@@ -177,8 +189,23 @@ class AsyncOpendcode:
             raise TypeError("session is required for async ask_stream")
 
         client = self.client
+        resolved = _resolve_model(model=model or self._model, config=self._config)
         if is_v2_client(client):
-            raw = async_v2_stream_events(client, session.id, prompt, collect=collect)
+            if model:
+                # ask_stream is a sync factory; do the async switch inside the
+                # stream itself so callers still get an async iterator.
+                async def with_model() -> AsyncIterator[Any]:
+                    await session.use_model(model)
+                    async for item in async_v2_stream_events(
+                        client, session.id, prompt, collect=collect
+                    ):
+                        yield item
+
+                raw: AsyncIterator[Any] = with_model()
+            else:
+                raw = async_v2_stream_events(
+                    client, session.id, prompt, collect=collect
+                )
             if collect:
                 return AsyncStreamResult(raw)
             return cast(AsyncIterator[str], raw)
@@ -192,7 +219,6 @@ class AsyncOpendcode:
 
             # Send prompt (V1 sync)
             body: dict[str, Any] = {"parts": [{"type": "text", "text": prompt}]}
-            resolved = _resolve_model(model=self._model, config=self._config)
             if resolved:
                 body["model"] = resolved
             await self.client.session_send(session.id, body)
@@ -288,8 +314,9 @@ async def async_opencode(
         if model is not None or config is not None:
             new_cfg = dict(config or {})
             if model is not None and model != state.get("model"):
-                warnings.warn("Ignoring new model — using existing session")
-            elif new_cfg != state.get("config", {}):
+                await session.use_model(model)
+                state["model"] = model
+            if new_cfg != state.get("config", {}):
                 warnings.warn("Ignoring new config — using existing session")
 
     resolved = _resolve_model(model=state.get("model"), config=state.get("config", {}))

@@ -2,6 +2,10 @@
 
 ## v0.9.0 (2026-11-23)
 
+- feat(events): normalize v1 `properties` and v2 `data` SSE payloads into typed `StreamEvent` Pydantic models; `parse_typed_event()` now knows the v2 event vocabulary (`session.text.*`, `session.tool.*`, `session.usage.updated`, `session.execution.failed`, ...), with `.raw` and `.canonical_type` for compatibility
+- feat(events): `prompt(collect=True)` now returns the events captured during the SSE prompt instead of `events=[]`; `ask_stream(collect=True)` yields `StreamEvent` objects on both v1 and v2
+- feat(events): add `ToolCallEvent`/`ToolResultEvent` and `iter_tool_events()` for TUI panels
+- feat(v2): `Session.use_model()` / `AsyncSession.use_model()` switch models on the session boundary (with catalog discovery wait); `Opencode.ask/ask_stream(model=...)`, `create_session(model=...)`, `opencode(keep=True, model=...)` and async equivalents use it; `V2Client.session_update(model=...)` shims the missing `PATCH /session/{id}`
 - feat(v2): support opencode 2.x out of the box — Basic Auth from the generated password, `/api` routes, `{"data": ...}` envelopes, flat prompt body, v2 SSE events
 - feat(server): capture generated password at startup and detect v1 vs v2 automatically
 - feat(client): `password`/`username` options on sync and async clients; `V2Client`/`AsyncV2Client` exported

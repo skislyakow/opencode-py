@@ -5,8 +5,16 @@ from typing import Any, cast
 from opencode._client import OpencodeClient
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, V1SessionResponse
+from opencode._stream_events import StreamEvent, parse_typed_event
 from opencode._tools import ToolExecutor
-from opencode._v2 import is_v2_client
+from opencode._v2 import (
+    V2Client,
+    is_v2_client,
+    to_model_ref,
+    to_v1_model,
+    to_v2_model,
+    wait_for_model,
+)
 
 
 class Session:
@@ -23,13 +31,16 @@ class Session:
         agents: list[dict[str, Any]] | None = None,
         references: list[dict[str, Any]] | None = None,
         timeout: float = 600.0,
+        events: list[StreamEvent] | None = None,
     ) -> SessionMessage | None:
-        """V2 prompt via SSE subscription. Returns None on failure (falls back to V1)."""
+        """V2 prompt via SSE subscription. Returns None on failure (falls back to V1).
+
+        When *events* is provided, every typed event of this session is appended
+        to it — this is what makes ``prompt(collect=True)`` useful for UIs.
+        """
         import time as _time
 
         import httpx
-
-        from opencode._stream_events import parse_stream_event
 
         try:
             response = self._client.event_subscribe()
@@ -57,17 +68,31 @@ class Session:
                 if not line.startswith("data: "):
                     continue
 
-                event = parse_stream_event(line[6:])
+                event = parse_typed_event(line[6:])
                 props = event.properties
 
                 sid = props.get("sessionID")
-                if sid is not None and sid != self.id:
+                if sid not in (None, "", self.id):
                     continue
+                if events is not None:
+                    events.append(event)
 
-                if event.type == "session.next.prompted":
+                if event.type in ("session.next.prompted", "session.prompted"):
+                    our_prompt_seen = True
+                elif sid == self.id:
+                    # v2 does not emit session.prompted — any event for our
+                    # session proves the prompt was accepted.
                     our_prompt_seen = True
 
-                if event.type == "session.next.step.ended" and our_prompt_seen:
+                if (
+                    event.type
+                    in (
+                        "session.next.step.ended",
+                        "session.execution.succeeded",
+                        "session.execution.failed",
+                    )
+                    and our_prompt_seen
+                ):
                     _time.sleep(0.2)
                     break
 
@@ -113,21 +138,30 @@ class Session:
         poll_timeout: float = 600.0,
         collect: bool = False,
     ) -> OpencodeResponse | SessionMessage:
-        # Try V2 + SSE first (unless model/format specified — not supported by V2)
-        if (
-            wait
-            and model is None
-            and format is None
-            and not is_v2_client(self._client)
-        ):
+        # SSE path works on both v1 and v2 servers; v2 emits ``data`` payloads
+        # which are normalized by parse_typed_event().
+        if wait and model is None and format is None:
+            events: list[StreamEvent] = []
             v2_result = self._prompt_v2(
-                text, files=files, agents=agents, references=references, timeout=poll_timeout,
+                text,
+                files=files,
+                agents=agents,
+                references=references,
+                timeout=poll_timeout,
+                events=events if collect else None,
             )
             if v2_result is not None:
                 if collect:
                     from opencode._opencode import _extract_text
-                    return OpencodeResponse(text=_extract_text(v2_result))
+                    return OpencodeResponse(
+                        text=_extract_text(v2_result), events=events
+                    )
                 return v2_result
+
+        # Model on v2 is applied via the session switch endpoint, not the
+        # prompt body (which only carries text).
+        if model and is_v2_client(self._client):
+            self.use_model(model)
 
         # Fall back to V1
         parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
@@ -179,6 +213,9 @@ class Session:
     ) -> OpencodeResponse | SessionMessage:
         if tool_executor is None:
             tool_executor = ToolExecutor()
+
+        if model and is_v2_client(self._client):
+            self.use_model(model)
 
         if is_v2_client(self._client):
             from opencode._opencode import _extract_text
@@ -283,6 +320,32 @@ class Session:
             return result_msg
 
         raise RuntimeError(f"Tool loop exceeded {max_tool_rounds} rounds")
+
+    def use_model(
+        self,
+        model: str | dict[str, str],
+        *,
+        wait_for_discovery: bool = True,
+        timeout: float = 15.0,
+    ) -> dict[str, str]:
+        """Switch this session's model, preserving its conversation history.
+
+        Accepts ``"provider/model"``, v1 ``{"providerID", "modelID"}`` or v2
+        ``{"providerID", "id"}``. On v2 the model must be present in the server
+        catalog first (Ollama discovery is asynchronous).
+        """
+        is_v2 = is_v2_client(self._client)
+        if is_v2 and wait_for_discovery:
+            ref = wait_for_model(self._client, model, timeout=timeout)
+        else:
+            ref = to_model_ref(model)
+        if is_v2:
+            cast(V2Client, self._client).v2_api_session_switch_model(
+                self.id, {"model": to_v2_model(ref)}
+            )
+        else:
+            self._client.session_update(self.id, model=to_v1_model(ref))
+        return ref
 
     def messages(self, **kwargs: Any) -> Any:
         return self._client.v2_session_messages(self.id, **kwargs)

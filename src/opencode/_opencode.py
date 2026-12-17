@@ -124,12 +124,22 @@ class Opencode:
     # High-level API
     # ------------------------------------------------------------------
 
-    def create_session(self, agent: str | None = None, **kwargs: Any) -> Session:
+    def create_session(
+        self,
+        agent: str | None = None,
+        model: str | None = None,
+        **kwargs: Any,
+    ) -> Session:
         if agent:
             kwargs["agent"] = agent
-        raw = self.client.session_create(**kwargs)
-        sid = raw.id
-        return Session(self.client, sid)
+        client = self.client
+        if model and not is_v2_client(client):
+            kwargs["model"] = _resolve_model(model=model)
+        raw = client.session_create(**kwargs)
+        session = Session(client, raw.id)
+        if model and is_v2_client(client):
+            session.use_model(model)
+        return session
 
     def _resolve_model(self) -> dict[str, str] | None:
         return _resolve_model(model=self._model, config=self._config)
@@ -141,12 +151,14 @@ class Opencode:
         files: list[dict[str, Any]] | None = None,
         auto_tools: bool = False,
         agent: str | None = None,
+        model: str | None = None,
         format: dict[str, Any] | None = None,
         wait: bool = True,
         poll_interval: float = 0.5,
         poll_timeout: float = 600.0,
         collect: bool = False,
     ) -> str | OpencodeResponse:
+        resolved = _resolve_model(model=model or self._model, config=self._config)
         session = self.create_session(agent=agent)
         if auto_tools:
             from opencode._tools import ToolExecutor
@@ -154,7 +166,7 @@ class Opencode:
             msg = session.ask(
                 prompt,
                 files=files,
-                model=self._resolve_model(),
+                model=resolved,
                 format=format,
                 tool_executor=ToolExecutor(),
                 collect=collect,
@@ -164,7 +176,7 @@ class Opencode:
                 prompt,
                 files=files,
                 wait=wait,
-                model=self._resolve_model(),
+                model=resolved,
                 format=format,
                 poll_interval=poll_interval,
                 poll_timeout=poll_timeout,
@@ -181,6 +193,7 @@ class Opencode:
         *,
         files: list[dict[str, Any]] | None = None,
         session: Session | None = None,
+        model: str | None = None,
         collect: bool = False,
     ) -> Iterator[str]:
         import httpx
@@ -197,7 +210,10 @@ class Opencode:
             session = self.create_session()
 
         client = self.client
+        resolved = _resolve_model(model=model or self._model, config=self._config)
         if is_v2_client(client):
+            if model:
+                session.use_model(model)
             raw = v2_stream_events(client, session.id, prompt, collect=collect)
             if collect:
                 return StreamResult(raw)
@@ -205,7 +221,6 @@ class Opencode:
 
         # Use V1 synchronous prompt — the response events arrive via /event
         body: dict[str, Any] = {"parts": [{"type": "text", "text": prompt}]}
-        resolved = self._resolve_model()
         if resolved:
             body["model"] = resolved
 
@@ -324,8 +339,11 @@ def opencode(
         if model is not None or config is not None:
             new_cfg = dict(config or {})
             if model is not None and model != state.get("model"):
-                warnings.warn("Ignoring new model — using existing session")
-            elif new_cfg != state.get("config", {}):
+                # Failover happens at the session boundary: switch in place,
+                # keeping the conversation history intact.
+                session.use_model(model)
+                state["model"] = model
+            if new_cfg != state.get("config", {}):
                 warnings.warn("Ignoring new config — using existing session")
 
     resolved = _resolve_model(model=state.get("model"), config=state.get("config", {}))

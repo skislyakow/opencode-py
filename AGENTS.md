@@ -96,6 +96,8 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - Async full support — `AsyncOpendcode`, `AsyncOpendcodeClient`, `AsyncSession`
 - Streaming — `ask_stream()` (sync + async) via `/event` SSE, typed event models (`_stream_events.py` ~75 types), `collect=True` via `StreamResult`/`AsyncStreamResult`
 - V2 session prompt via SSE — `Session.prompt()` uses `POST /api/session/{id}/prompt` + `/event` SSE subscription with V1 fallback
+- Typed events on both versions — `parse_typed_event()` normalizes v2 `data` → `properties`; `StreamEvent.raw`/`.canonical_type`; `Session.prompt(collect=True)` returns captured events; `ToolCallEvent`/`ToolResultEvent` + `iter_tool_events()` for TUI
+- Session model control — `Session.use_model()` / `AsyncSession.use_model()` (catalog discovery wait + `POST /api/session/{id}/model`); high-level `model=` and `opencode(keep=True, model=...)` route through it; `V2Client.session_update(model=...)` shims the missing v2 PATCH
 - Ephemeral port — auto-picks free port when `port=None` (default)
 - `session_delete_message()` — `DELETE /session/{sessionID}/message/{messageID}` with `Session.delete_message()` convenience method
 - `scripts/check-upstream.py` — fetches upstream openapi.json, flags needed changes

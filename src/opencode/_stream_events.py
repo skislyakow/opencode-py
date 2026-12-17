@@ -1,15 +1,40 @@
 import json
+from collections.abc import Iterator
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StreamEvent(BaseModel):
+    """A single SSE event.
+
+    OpenCode 1.x sends ``properties``; OpenCode 2.x sends ``data``. Both are
+    exposed as ``properties`` (typed when the event type is known), while the
+    untouched payload stays in ``raw`` for forward compatibility.
+    """
+
     model_config = ConfigDict(extra="allow", frozen=True)
 
     id: str = ""
     type: str
     properties: dict[str, Any] = {}
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def canonical_type(self) -> str:
+        """Event name in the 1.x ``session.next.*`` vocabulary, if known."""
+        return V2_TO_V1_TYPES.get(self.type, self.type)
+
+
+def _event_properties(raw: dict[str, Any]) -> dict[str, Any]:
+    """Return the payload dict regardless of the 1.x/2.x field name."""
+    if "properties" in raw:
+        value = raw["properties"]
+    elif "data" in raw:
+        value = raw["data"]
+    else:
+        value = {}
+    return value if isinstance(value, dict) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -22,7 +47,8 @@ def parse_stream_event(data: str) -> StreamEvent:
     return StreamEvent(
         id=raw.get("id", ""),
         type=raw.get("type", ""),
-        properties=raw.get("properties", {}),
+        properties=_event_properties(raw),
+        raw=raw,
     )
 
 
@@ -527,6 +553,212 @@ class IdeInstalledProps(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# 15. OpenCode 2.x events (``data`` payload instead of ``properties``)
+# ---------------------------------------------------------------------------
+
+
+class V2EventProps(BaseModel):
+    """Base for v2 payloads: keeps unknown fields for forward compatibility."""
+
+    model_config = ConfigDict(extra="allow")
+
+    sessionID: str = ""
+
+
+class SessionV2PromptedProps(V2EventProps):
+    text: str = ""
+
+
+class SessionV2InboxProps(V2EventProps):
+    text: str = ""
+
+
+class SessionV2RenamedProps(V2EventProps):
+    title: str = ""
+
+
+class SessionV2AgentSwitchedProps(V2EventProps):
+    agent: str = ""
+
+
+class SessionV2ModelSwitchedProps(V2EventProps):
+    model: dict[str, Any] = {}
+
+
+class SessionV2TextDeltaProps(V2EventProps):
+    delta: str = ""
+
+
+class SessionV2TextEndedProps(V2EventProps):
+    text: str = ""
+
+
+class SessionV2ReasoningDeltaProps(V2EventProps):
+    reasoningID: str = ""
+    delta: str = ""
+
+
+class SessionV2ReasoningEndedProps(V2EventProps):
+    reasoningID: str = ""
+    text: str = ""
+
+
+class SessionV2StepStartedProps(V2EventProps):
+    agent: str = ""
+    model: dict[str, Any] = {}
+    snapshot: str | None = None
+
+
+class SessionV2StepEndedProps(V2EventProps):
+    finish: str = ""
+    cost: float = 0.0
+    tokens: dict[str, Any] = {}
+    snapshot: str | None = None
+
+
+class SessionV2StepFailedProps(V2EventProps):
+    error: Any = None
+
+
+class SessionV2UsageUpdatedProps(V2EventProps):
+    cost: float = 0.0
+    tokens: dict[str, Any] = {}
+
+
+class SessionV2ExecutionFailedProps(V2EventProps):
+    error: Any = None
+
+
+class SessionV2ExecutionSucceededProps(V2EventProps):
+    pass
+
+
+class SessionV2ToolInputStartedProps(V2EventProps):
+    callID: str = ""
+    name: str = ""
+
+
+class SessionV2ToolInputEndedProps(V2EventProps):
+    callID: str = ""
+    text: str = ""
+
+
+class SessionV2ToolCalledProps(V2EventProps):
+    callID: str = ""
+    tool: str = ""
+    input: dict[str, Any] = {}
+    provider: dict[str, Any] = {}
+
+
+class SessionV2ToolProgressProps(V2EventProps):
+    callID: str = ""
+    content: Any = []
+    structured: Any = None
+
+
+class SessionV2ToolSuccessProps(V2EventProps):
+    callID: str = ""
+    content: Any = []
+    structured: Any = None
+    provider: dict[str, Any] = {}
+
+
+class SessionV2ToolFailedProps(V2EventProps):
+    callID: str = ""
+    error: Any = None
+    provider: dict[str, Any] = {}
+
+
+class SessionV2PermissionAskedProps(V2EventProps):
+    id: str = ""
+    permission: str = ""
+    action: str = ""
+    tool: dict[str, Any] | None = None
+
+
+class ToolCallEvent(BaseModel):
+    """Normalized tool invocation, derived from ``tool.called`` events."""
+
+    call_id: str
+    tool: str
+    input: dict[str, Any] = {}
+
+
+class ToolResultEvent(BaseModel):
+    """Normalized tool outcome, derived from ``tool.success``/``tool.failed``."""
+
+    call_id: str
+    tool: str = ""
+    output: str = ""
+    error: Any = None
+
+
+# Canonical 1.x names for v2 event types, used by ``StreamEvent.canonical_type``.
+V2_TO_V1_TYPES: dict[str, str] = {
+    "session.text.started": "session.next.text.started",
+    "session.text.delta": "session.next.text.delta",
+    "session.text.ended": "session.next.text.ended",
+    "session.reasoning.started": "session.next.reasoning.started",
+    "session.reasoning.delta": "session.next.reasoning.delta",
+    "session.reasoning.ended": "session.next.reasoning.ended",
+    "session.step.started": "session.next.step.started",
+    "session.step.ended": "session.next.step.ended",
+    "session.step.failed": "session.next.step.failed",
+    "session.execution.succeeded": "session.next.step.ended",
+    "session.execution.failed": "session.next.step.failed",
+    "session.tool.input.started": "session.next.tool.input.started",
+    "session.tool.input.delta": "session.next.tool.input.delta",
+    "session.tool.input.ended": "session.next.tool.input.ended",
+    "session.tool.called": "session.next.tool.called",
+    "session.tool.progress": "session.next.tool.progress",
+    "session.tool.success": "session.next.tool.success",
+    "session.tool.failed": "session.next.tool.failed",
+    "session.compaction.started": "session.next.compaction.started",
+    "session.compaction.delta": "session.next.compaction.delta",
+    "session.compaction.ended": "session.next.compaction.ended",
+    "session.agent.switched": "session.next.agent.switched",
+    "session.model.switched": "session.next.model.switched",
+}
+
+
+def iter_tool_events(events: Iterator[StreamEvent]) -> Iterator[ToolCallEvent | ToolResultEvent]:
+    """Yield normalized tool calls/results from a stream of typed events.
+
+    Results may arrive before their matching ``tool.called`` event is seen,
+    so the tool name is back-filled from ``call_id`` when available.
+    """
+    tools: dict[str, str] = {}
+    for event in events:
+        kind = event.canonical_type
+        props = event.properties
+        call_id = str(props.get("callID", ""))
+        if kind == "session.next.tool.called":
+            tool = str(props.get("tool", ""))
+            tools[call_id] = tool
+            yield ToolCallEvent(call_id=call_id, tool=tool, input=props.get("input") or {})
+        elif kind in ("session.next.tool.success", "session.next.tool.failed"):
+            tool = str(props.get("tool", "")) or tools.get(call_id, "")
+            content = props.get("content") or []
+            if isinstance(content, str):
+                output = content
+            elif isinstance(content, list):
+                output = "".join(
+                    str(part.get("text", ""))
+                    for part in content
+                    if isinstance(part, dict)
+                )
+            else:
+                output = ""
+            output = output or str(props.get("structured") or "")
+            yield ToolResultEvent(
+                call_id=call_id,
+                tool=tool,
+                output=output,
+                error=props.get("error"),
+            )
+
+
+# ---------------------------------------------------------------------------
 # Union of all property models — for discriminated parsing
 # ---------------------------------------------------------------------------
 
@@ -627,29 +859,64 @@ EVENT_PROPS_REGISTRY: dict[str, type[BaseModel]] = {
     "worktree.failed": WorktreeFailedProps,
     # IDE
     "ide.installed": IdeInstalledProps,
+    # OpenCode 2.x — same SSE stream, ``data`` instead of ``properties``
+    "session.prompted": SessionV2PromptedProps,
+    "session.inbox.enqueued": SessionV2InboxProps,
+    "session.inbox.delivered": SessionV2InboxProps,
+    "session.renamed": SessionV2RenamedProps,
+    "session.agent.switched": SessionV2AgentSwitchedProps,
+    "session.model.switched": SessionV2ModelSwitchedProps,
+    "session.text.started": SessionV2TextDeltaProps,
+    "session.text.delta": SessionV2TextDeltaProps,
+    "session.text.ended": SessionV2TextEndedProps,
+    "session.reasoning.started": SessionV2ReasoningDeltaProps,
+    "session.reasoning.delta": SessionV2ReasoningDeltaProps,
+    "session.reasoning.ended": SessionV2ReasoningEndedProps,
+    "session.step.started": SessionV2StepStartedProps,
+    "session.step.ended": SessionV2StepEndedProps,
+    "session.step.failed": SessionV2StepFailedProps,
+    "session.usage.updated": SessionV2UsageUpdatedProps,
+    "session.execution.succeeded": SessionV2ExecutionSucceededProps,
+    "session.execution.failed": SessionV2ExecutionFailedProps,
+    "session.tool.input.started": SessionV2ToolInputStartedProps,
+    "session.tool.input.delta": SessionV2TextDeltaProps,
+    "session.tool.input.ended": SessionV2ToolInputEndedProps,
+    "session.tool.called": SessionV2ToolCalledProps,
+    "session.tool.progress": SessionV2ToolProgressProps,
+    "session.tool.success": SessionV2ToolSuccessProps,
+    "session.tool.failed": SessionV2ToolFailedProps,
+    "session.permission.asked": SessionV2PermissionAskedProps,
+    "session.permission.replied": PermissionRepliedProps,
+    "session.question.asked": QuestionAskedProps,
+    "session.question.replied": QuestionRepliedProps,
+    "session.question.rejected": QuestionRejectedProps,
+    "session.compaction.started": SessionNextCompactionStartedProps,
+    "session.compaction.delta": SessionNextCompactionDeltaProps,
+    "session.compaction.ended": SessionNextCompactionEndedProps,
 }
 
 
 def parse_typed_event(data: str) -> StreamEvent:
     """Parse an SSE event line into a typed ``StreamEvent``.
 
-    If the event type is known, the ``properties`` dict is validated
-    against the corresponding ``*Props`` model and stored as a dict.
-    Unknown event types are returned as-is.
+    Works with both 1.x (``properties``) and 2.x (``data``) payloads. If the
+    event type is known, the payload is validated against the corresponding
+    ``*Props`` model; the original JSON is kept in ``StreamEvent.raw``.
     """
     raw = json.loads(data)
     event_type = raw.get("type", "")
-    props_raw = raw.get("properties", {})
+    props_raw = _event_properties(raw)
 
     props_cls = EVENT_PROPS_REGISTRY.get(event_type)
     if props_cls is not None:
         props = props_cls.model_construct(**props_raw)
         props_dict: dict[str, Any] = props.model_dump()
     else:
-        props_dict = dict(props_raw) if isinstance(props_raw, dict) else {}
+        props_dict = dict(props_raw)
 
     return StreamEvent(
         id=raw.get("id", ""),
         type=event_type,
         properties=props_dict,
+        raw=raw,
     )

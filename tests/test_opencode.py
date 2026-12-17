@@ -16,6 +16,7 @@ from opencode._opencode import (
 )
 from opencode._response_models import OpencodeResponse
 from opencode._session import Session
+from opencode._stream_events import StreamEvent, parse_typed_event
 
 
 def test_resolve_model_default() -> None:
@@ -423,7 +424,7 @@ def test_ask_stream_collect_false_backward_compat() -> None:
 
 
 def test_session_prompt_v2_collect_true() -> None:
-    """V2 path: collect=True returns OpencodeResponse with text."""
+    """V2 path: collect=True returns text plus typed events from the SSE stream."""
     session = Session(MagicMock(), "ses_1")
     v2_msg = cast(
         SessionMessage,
@@ -434,11 +435,25 @@ def test_session_prompt_v2_collect_true() -> None:
             "time": {},
         },
     )
-    with patch.object(session, "_prompt_v2", return_value=v2_msg):
+
+    def fake_prompt(_text: str, **kwargs: object) -> SessionMessage:
+        events = kwargs.get("events")
+        if isinstance(events, list):
+            events.append(
+                parse_typed_event(
+                    '{"type":"session.text.delta","data":'
+                    '{"sessionID":"ses_1","delta":"Hello from V2"}}'
+                )
+            )
+        return v2_msg
+
+    with patch.object(session, "_prompt_v2", side_effect=fake_prompt):
         result = session.prompt("hi", collect=True)
     assert isinstance(result, OpencodeResponse)
     assert result.text == "Hello from V2"
-    assert result.events == []
+    assert len(result.events) == 1
+    assert isinstance(result.events[0], StreamEvent)
+    assert result.events[0].properties["delta"] == "Hello from V2"
 
 
 def test_session_prompt_v2_collect_false() -> None:

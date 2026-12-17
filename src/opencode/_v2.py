@@ -18,8 +18,9 @@ import httpx
 
 from opencode._async_client import AsyncOpendcodeClient
 from opencode._client import OpencodeClient
-from opencode._errors import OpencodeError
+from opencode._errors import ModelNotFoundError, OpencodeError
 from opencode._response_models import HealthResponse, SessionResponse, V1SessionResponse
+from opencode._stream_events import StreamEvent, parse_typed_event
 from opencode._v2_generated import AsyncV2GeneratedEndpoints, V2GeneratedEndpoints
 
 
@@ -52,6 +53,89 @@ def _body_text(body: Any) -> str:
                 if isinstance(p, dict) and p.get("type") == "text"
             )
     return str(body)
+
+
+# ---------------------------------------------------------------------------
+# Model references (v1 uses ``modelID``, v2 uses ``id`` under ``model``)
+# ---------------------------------------------------------------------------
+
+
+def to_model_ref(model: str | dict[str, str]) -> dict[str, str]:
+    """Normalize ``provider/model`` or either wire format to ``{providerID, id}``."""
+    if isinstance(model, str):
+        provider, _, model_id = model.partition("/")
+        if not model_id:
+            provider, model_id = "opencode", provider
+        return {"providerID": provider, "id": model_id}
+    provider = model.get("providerID") or model.get("provider") or "opencode"
+    model_id = (
+        model.get("id") or model.get("modelID") or model.get("model") or ""
+    )
+    return {"providerID": str(provider), "id": str(model_id)}
+
+
+def to_v1_model(model: str | dict[str, str]) -> dict[str, str]:
+    ref = to_model_ref(model)
+    return {"providerID": ref["providerID"], "modelID": ref["id"]}
+
+
+def to_v2_model(model: str | dict[str, str]) -> dict[str, str]:
+    return to_model_ref(model)
+
+
+def _model_matches(item: Any, ref: dict[str, str]) -> bool:
+    if not isinstance(item, dict):
+        return False
+    item_id = str(item.get("id") or item.get("modelID") or "")
+    provider = str(item.get("providerID") or item.get("provider") or "")
+    return item_id == ref["id"] and (not provider or provider == ref["providerID"])
+
+
+def wait_for_model(
+    client: OpencodeClient,
+    model: str | dict[str, str],
+    *,
+    timeout: float = 15.0,
+    poll_interval: float = 0.25,
+) -> dict[str, str]:
+    """Wait until *model* appears in the server catalog (Ollama discovery is lazy)."""
+    ref = to_model_ref(model)
+    v2_client = cast(V2Client, client)
+    deadline = time.monotonic() + timeout
+    while True:
+        models = v2_client.v2_api_model_list()
+        if isinstance(models, dict):
+            models = models.get("data", [])
+        if any(_model_matches(item, ref) for item in models or []):
+            return ref
+        if time.monotonic() >= deadline:
+            raise ModelNotFoundError(
+                f"Model {ref['providerID']}/{ref['id']} not found in server catalog"
+            )
+        time.sleep(poll_interval)
+
+
+async def async_wait_for_model(
+    client: AsyncOpendcodeClient,
+    model: str | dict[str, str],
+    *,
+    timeout: float = 15.0,
+    poll_interval: float = 0.25,
+) -> dict[str, str]:
+    ref = to_model_ref(model)
+    v2_client = cast(AsyncV2Client, client)
+    deadline = time.monotonic() + timeout
+    while True:
+        models = await v2_client.v2_api_model_list()
+        if isinstance(models, dict):
+            models = models.get("data", [])
+        if any(_model_matches(item, ref) for item in models or []):
+            return ref
+        if time.monotonic() >= deadline:
+            raise ModelNotFoundError(
+                f"Model {ref['providerID']}/{ref['id']} not found in server catalog"
+            )
+        await asyncio.sleep(poll_interval)
 
 
 def _assistant_state(messages: Any) -> set[tuple[str, str]]:
@@ -196,6 +280,17 @@ class V2Client(V2GeneratedEndpoints, OpencodeClient):
             time.sleep(self._poll_interval)
         raise OpencodeError(f"Timed out waiting for session {session_id}")
 
+    def session_update(self, session_id: str, **kwargs: Any) -> Any:
+        """v2 has no ``PATCH /session/{id}``; route supported fields explicitly."""
+        if "model" in kwargs:
+            return self.v2_api_session_switch_model(
+                session_id, {"model": to_v2_model(kwargs["model"])}
+            )
+        raise NotImplementedError(
+            "session_update() on OpenCode 2.x supports only model=; "
+            "use the v2_api_* endpoints for other fields"
+        )
+
     def copy(self, **kwargs: Any) -> V2Client:
         defaults: dict[str, Any] = {
             "base_url": self.base_url,
@@ -299,6 +394,17 @@ class AsyncV2Client(AsyncV2GeneratedEndpoints, AsyncOpendcodeClient):
             await asyncio.sleep(self._poll_interval)
         raise OpencodeError(f"Timed out waiting for session {session_id}")
 
+    async def session_update(self, session_id: str, **kwargs: Any) -> Any:
+        """Async v2 shim for the session update endpoint."""
+        if "model" in kwargs:
+            return await self.v2_api_session_switch_model(
+                session_id, {"model": to_v2_model(kwargs["model"])}
+            )
+        raise NotImplementedError(
+            "session_update() on OpenCode 2.x supports only model=; "
+            "use the v2_api_* endpoints for other fields"
+        )
+
     def copy(self, **kwargs: Any) -> AsyncV2Client:
         defaults: dict[str, Any] = {
             "base_url": self.base_url,
@@ -324,7 +430,7 @@ def v2_stream_events(
     collect: bool = False,
     timeout: float = 300.0,
 ) -> Iterator[Any]:
-    """Yield text deltas (or ``("event", event)`` pairs) from a v2 prompt."""
+    """Yield text deltas (or ``("event", StreamEvent)`` pairs) from a v2 prompt."""
     response = client.event_subscribe()
     client.v2_session_prompt(session_id, {"text": text})
     deadline = time.monotonic() + timeout
@@ -335,18 +441,22 @@ def v2_stream_events(
             if not line.startswith("data: "):
                 continue
             try:
-                event = json.loads(line[6:])
+                event = parse_typed_event(line[6:])
             except json.JSONDecodeError:
                 continue
-            data = event.get("data") or {}
-            if data.get("sessionID") not in (None, session_id):
+            sid = event.properties.get("sessionID")
+            if sid not in (None, "", session_id):
                 continue
             if collect:
                 yield ("event", event)
-            kind = event.get("type", "")
-            if kind == "session.text.delta" and data.get("delta"):
-                yield cast(str, data["delta"])
-            elif kind in ("session.execution.succeeded", "session.execution.failed"):
+            kind = event.type
+            if kind == "session.text.delta" and event.properties.get("delta"):
+                yield cast(str, event.properties["delta"])
+            elif kind in (
+                "session.execution.succeeded",
+                "session.execution.failed",
+                "session.next.step.ended",
+            ):
                 break
     finally:
         response.close()
@@ -370,18 +480,22 @@ async def async_v2_stream_events(
             if not line.startswith("data: "):
                 continue
             try:
-                event = json.loads(line[6:])
+                event = parse_typed_event(line[6:])
             except json.JSONDecodeError:
                 continue
-            data = event.get("data") or {}
-            if data.get("sessionID") not in (None, session_id):
+            sid = event.properties.get("sessionID")
+            if sid not in (None, "", session_id):
                 continue
             if collect:
                 yield ("event", event)
-            kind = event.get("type", "")
-            if kind == "session.text.delta" and data.get("delta"):
-                yield cast(str, data["delta"])
-            elif kind in ("session.execution.succeeded", "session.execution.failed"):
+            kind = event.type
+            if kind == "session.text.delta" and event.properties.get("delta"):
+                yield cast(str, event.properties["delta"])
+            elif kind in (
+                "session.execution.succeeded",
+                "session.execution.failed",
+                "session.next.step.ended",
+            ):
                 break
     finally:
         await response.aclose()
@@ -406,11 +520,11 @@ def v2_ask(
     decide: Callable[[str, dict[str, Any]], str] | None = None,
     *,
     timeout: float = 300.0,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Prompt with automatic permission replies; returns message and raw events."""
+) -> tuple[dict[str, Any], list[StreamEvent]]:
+    """Prompt with automatic permission replies; returns message and typed events."""
     response = client.event_subscribe()
     client.v2_session_prompt(session_id, {"text": text})
-    events: list[dict[str, Any]] = []
+    events: list[StreamEvent] = []
     chunks: list[str] = []
     deadline = time.monotonic() + timeout
     try:
@@ -420,14 +534,17 @@ def v2_ask(
             if not line.startswith("data: "):
                 continue
             try:
-                event = json.loads(line[6:])
+                event = parse_typed_event(line[6:])
             except json.JSONDecodeError:
                 continue
             events.append(event)
-            data = event.get("data") or {}
-            if data.get("sessionID") not in (None, session_id):
+            data = event.raw.get("data") or {}
+            if not isinstance(data, dict):
+                data = {}
+            sid = event.properties.get("sessionID")
+            if sid not in (None, "", session_id):
                 continue
-            kind = event.get("type", "")
+            kind = event.type
             if kind.endswith("permission.asked"):
                 request_id = data.get("id") or data.get("requestID")
                 if request_id:
@@ -442,8 +559,8 @@ def v2_ask(
                     )
             elif kind == "session.step.started":
                 chunks.clear()
-            elif kind == "session.text.delta" and data.get("delta"):
-                chunks.append(str(data["delta"]))
+            elif kind == "session.text.delta" and event.properties.get("delta"):
+                chunks.append(str(event.properties["delta"]))
             elif kind in ("session.execution.succeeded", "session.execution.failed"):
                 break
     finally:
@@ -463,10 +580,10 @@ async def async_v2_ask(
     decide: Callable[[str, dict[str, Any]], str] | None = None,
     *,
     timeout: float = 300.0,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+) -> tuple[dict[str, Any], list[StreamEvent]]:
     response = await client.event_subscribe()
     await client.v2_session_prompt(session_id, {"text": text})
-    events: list[dict[str, Any]] = []
+    events: list[StreamEvent] = []
     chunks: list[str] = []
     deadline = time.monotonic() + timeout
     try:
@@ -476,14 +593,17 @@ async def async_v2_ask(
             if not line.startswith("data: "):
                 continue
             try:
-                event = json.loads(line[6:])
+                event = parse_typed_event(line[6:])
             except json.JSONDecodeError:
                 continue
             events.append(event)
-            data = event.get("data") or {}
-            if data.get("sessionID") not in (None, session_id):
+            data = event.raw.get("data") or {}
+            if not isinstance(data, dict):
+                data = {}
+            sid = event.properties.get("sessionID")
+            if sid not in (None, "", session_id):
                 continue
-            kind = event.get("type", "")
+            kind = event.type
             if kind.endswith("permission.asked"):
                 request_id = data.get("id") or data.get("requestID")
                 if request_id:
@@ -498,8 +618,8 @@ async def async_v2_ask(
                     )
             elif kind == "session.step.started":
                 chunks.clear()
-            elif kind == "session.text.delta" and data.get("delta"):
-                chunks.append(str(data["delta"]))
+            elif kind == "session.text.delta" and event.properties.get("delta"):
+                chunks.append(str(event.properties["delta"]))
             elif kind in ("session.execution.succeeded", "session.execution.failed"):
                 break
     finally:
