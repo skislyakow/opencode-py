@@ -1,683 +1,923 @@
+"""Typed models for opencode v2 SSE events (``GET /api/event``).
+
+Generated from the server's ``/openapi.json`` (``V2Event`` union). Each SSE
+``data:`` payload is ``{"id", "type", "created", "location", "data": {...}}``;
+the ``data`` object is exposed as :attr:`StreamEvent.properties`.
+"""
+
+from __future__ import annotations
+
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class StreamEvent(BaseModel):
-    """A single SSE event.
-
-    OpenCode 1.x sends ``properties``; OpenCode 2.x sends ``data``. Both are
-    exposed as ``properties`` (typed when the event type is known), while the
-    untouched payload stays in ``raw`` for forward compatibility.
-    """
-
     model_config = ConfigDict(extra="allow", frozen=True)
 
     id: str = ""
     type: str
     properties: dict[str, Any] = {}
-    raw: dict[str, Any] = Field(default_factory=dict)
+    location: dict[str, Any] | None = None
+    created: float | None = None
 
     @property
-    def canonical_type(self) -> str:
-        """Event name in the 1.x ``session.next.*`` vocabulary, if known."""
-        return V2_TO_V1_TYPES.get(self.type, self.type)
-
-
-def _event_properties(raw: dict[str, Any]) -> dict[str, Any]:
-    """Return the payload dict regardless of the 1.x/2.x field name."""
-    if "properties" in raw:
-        value = raw["properties"]
-    elif "data" in raw:
-        value = raw["data"]
-    else:
-        value = {}
-    return value if isinstance(value, dict) else {}
-
-
-# ---------------------------------------------------------------------------
-# Helper
-# ---------------------------------------------------------------------------
+    def session_id(self) -> str | None:
+        sid = self.properties.get("sessionID")
+        return sid if isinstance(sid, str) else None
 
 
 def parse_stream_event(data: str) -> StreamEvent:
+    """Parse the JSON payload of an SSE ``data:`` line into a :class:`StreamEvent`."""
     raw = json.loads(data)
+    if not isinstance(raw, dict):
+        raw = {}
+    props = raw.get("data", raw.get("properties", {}))
     return StreamEvent(
-        id=raw.get("id", ""),
+        id=raw.get("id") or "",
         type=raw.get("type", ""),
-        properties=_event_properties(raw),
-        raw=raw,
+        properties=props if isinstance(props, dict) else {},
+        location=raw.get("location"),
+        created=raw.get("created"),
     )
 
 
-# ---------------------------------------------------------------------------
-# 1. Server lifecycle
-# ---------------------------------------------------------------------------
+class _EventProps(BaseModel):
+    model_config = ConfigDict(extra="allow")
 
 
-class ServerConnectedProps(BaseModel):
-    pass
+class LocationShutdownProps(_EventProps):
+    """``location.shutdown``"""
 
 
-class ServerHeartbeatProps(BaseModel):
-    pass
+class ModelsDevRefreshedProps(_EventProps):
+    """``models-dev.refreshed``"""
 
 
-class ServerInstanceDisposedProps(BaseModel):
-    directory: str = ""
+class CredentialUpdatedProps(_EventProps):
+    """``credential.updated``"""
+
+    integrationID: str = ""
+    credentialID: str = ""
 
 
-class GlobalDisposedProps(BaseModel):
-    pass
+class CredentialSwitchedProps(_EventProps):
+    """``credential.switched``"""
+
+    integrationID: str = ""
+    credentialID: str = ""
 
 
-# ---------------------------------------------------------------------------
-# 2. Session lifecycle
-# ---------------------------------------------------------------------------
+class IntegrationUpdatedProps(_EventProps):
+    """``integration.updated``"""
 
 
-class SessionCreatedProps(BaseModel):
+class ProviderUpdatedProps(_EventProps):
+    """``provider.updated``"""
+
+
+class ModelUpdatedProps(_EventProps):
+    """``model.updated``"""
+
+
+class AgentUpdatedProps(_EventProps):
+    """``agent.updated``"""
+
+
+class SessionCreatedProps(_EventProps):
+    """``session.created``"""
+
     sessionID: str = ""
-    info: dict[str, Any] = {}
+    projectID: str = ""
+    location: dict[str, Any] = {}
+    subpath: str | None = None
+    parentID: str | None = None
+    slug: str = ""
+    title: str | None = None
+    agent: str | None = None
+    model: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = None
+    permissions: list[Any] | None = None
+    version: str = ""
 
 
-class SessionUpdatedProps(BaseModel):
-    sessionID: str = ""
-    info: dict[str, Any] = {}
+class SessionAgentSelectedProps(_EventProps):
+    """``session.agent.selected``"""
 
-
-class SessionDeletedProps(BaseModel):
-    sessionID: str = ""
-    info: dict[str, Any] = {}
-
-
-class SessionStatusProps(BaseModel):
-    sessionID: str = ""
-    status: dict[str, Any] = {}
-
-
-class SessionIdleProps(BaseModel):
-    sessionID: str = ""
-
-
-class SessionDiffEntry(BaseModel):
-    file: str = ""
-    patch: str = ""
-    additions: int = 0
-    deletions: int = 0
-    status: str | None = None
-
-
-class SessionDiffProps(BaseModel):
-    sessionID: str = ""
-    diff: list[dict[str, Any]] = []
-
-
-class SessionErrorProps(BaseModel):
-    sessionID: str | None = None
-    error: dict[str, Any] | None = None
-
-
-class SessionCompactedProps(BaseModel):
-    sessionID: str = ""
-
-
-# ---------------------------------------------------------------------------
-# 3. Message & Part events (used by ask_stream)
-# ---------------------------------------------------------------------------
-
-
-class MessageUpdatedProps(BaseModel):
-    sessionID: str = ""
-    info: dict[str, Any] = {}
-
-
-class MessageRemovedProps(BaseModel):
-    sessionID: str = ""
-    messageID: str = ""
-
-
-class MessagePartUpdatedProps(BaseModel):
-    sessionID: str = ""
-    part: dict[str, Any] = {}
-    time: float = 0.0
-
-
-class MessagePartRemovedProps(BaseModel):
-    sessionID: str = ""
-    messageID: str = ""
-    partID: str = ""
-
-
-class MessagePartDeltaProps(BaseModel):
-    sessionID: str = ""
-    messageID: str = ""
-    partID: str = ""
-    field: str = ""
-    delta: str = ""
-
-
-# ---------------------------------------------------------------------------
-# 4. Session.Next (granular streaming, core EventV2 system)
-# ---------------------------------------------------------------------------
-
-
-class SessionNextAgentSwitchedProps(BaseModel):
-    timestamp: float = 0.0
     sessionID: str = ""
     agent: str = ""
+    previous: str | None = None
 
 
-class SessionNextModelSwitchedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionModelSelectedProps(_EventProps):
+    """``session.model.selected``"""
+
     sessionID: str = ""
     model: dict[str, Any] = {}
+    previous: dict[str, Any] | None = None
 
 
-class SessionNextPromptedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionMovedProps(_EventProps):
+    """``session.moved``"""
+
     sessionID: str = ""
-    prompt: dict[str, Any] = {}
+    location: dict[str, Any] = {}
+    projectID: str = ""
+    subpath: str | None = None
 
 
-class SessionNextSyntheticProps(BaseModel):
-    timestamp: float = 0.0
+class SessionRenamedProps(_EventProps):
+    """``session.renamed``"""
+
     sessionID: str = ""
-    text: str = ""
+    title: str = ""
 
 
-class SessionNextShellStartedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionMetadataUpdatedProps(_EventProps):
+    """``session.metadata.updated``"""
+
     sessionID: str = ""
-    callID: str = ""
-    command: str = ""
+    metadata: dict[str, Any] = {}
 
 
-class SessionNextShellEndedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionPermissionsProps(_EventProps):
+    """``session.permissions``"""
+
     sessionID: str = ""
-    callID: str = ""
-    output: str = ""
+    permissions: list[Any] = []
 
 
-class SessionNextStepStartedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionViewedProps(_EventProps):
+    """``session.viewed``"""
+
     sessionID: str = ""
-    agent: str = ""
-    model: dict[str, Any] = {}
-    snapshot: str | None = None
+    idle: float = 0.0
 
 
-class SessionNextStepEndedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionArchivedProps(_EventProps):
+    """``session.archived``"""
+
     sessionID: str = ""
-    finish: str = ""
+
+
+class SessionUnarchivedProps(_EventProps):
+    """``session.unarchived``"""
+
+    sessionID: str = ""
+
+
+class SessionUsageUpdatedProps(_EventProps):
+    """``session.usage.updated``"""
+
+    sessionID: str = ""
     cost: float = 0.0
     tokens: dict[str, Any] = {}
-    snapshot: str | None = None
 
 
-class SessionNextStepFailedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionDeletedProps(_EventProps):
+    """``session.deleted``"""
+
+    sessionID: str = ""
+
+
+class SessionForkedProps(_EventProps):
+    """``session.forked``"""
+
+    sessionID: str = ""
+    parentID: str = ""
+    boundary: dict[str, Any] = {}
+    instructions: dict[str, Any] | None = None
+    instructionEntries: list[Any] | None = None
+
+
+class SessionInboxDeliveredProps(_EventProps):
+    """``session.inbox.delivered``"""
+
+    sessionID: str = ""
+    inboxID: str = ""
+
+
+class SessionInboxEnqueuedProps(_EventProps):
+    """``session.inbox.enqueued``"""
+
+    sessionID: str = ""
+    inboxID: str = ""
+    item: dict[str, Any] = {}
+
+
+class SessionInboxCancelledProps(_EventProps):
+    """``session.inbox.cancelled``"""
+
+    sessionID: str = ""
+    inboxID: str = ""
+
+
+class SessionInboxDeliveryChangedProps(_EventProps):
+    """``session.inbox.delivery.changed``"""
+
+    sessionID: str = ""
+    inboxID: str = ""
+    delivery: str = ""
+
+
+class SessionExecutionStartedProps(_EventProps):
+    """``session.execution.started``"""
+
+    sessionID: str = ""
+
+
+class SessionExecutionSucceededProps(_EventProps):
+    """``session.execution.succeeded``"""
+
+    sessionID: str = ""
+
+
+class SessionExecutionFailedProps(_EventProps):
+    """``session.execution.failed``"""
+
     sessionID: str = ""
     error: dict[str, Any] = {}
 
 
-class SessionNextTextStartedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
+class SessionExecutionInterruptedProps(_EventProps):
+    """``session.execution.interrupted``"""
 
-
-class SessionNextTextDeltaProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    delta: str = ""
-
-
-class SessionNextTextEndedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    text: str = ""
-
-
-class SessionNextReasoningStartedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    reasoningID: str = ""
-
-
-class SessionNextReasoningDeltaProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    reasoningID: str = ""
-    delta: str = ""
-
-
-class SessionNextReasoningEndedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    reasoningID: str = ""
-    text: str = ""
-
-
-class SessionNextToolInputStartedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    callID: str = ""
-    name: str = ""
-
-
-class SessionNextToolInputDeltaProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    callID: str = ""
-    delta: str = ""
-
-
-class SessionNextToolInputEndedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    callID: str = ""
-    text: str = ""
-
-
-class SessionNextToolCalledProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    callID: str = ""
-    tool: str = ""
-    input: dict[str, Any] = {}
-    provider: dict[str, Any] = {}
-
-
-class SessionNextToolProgressProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    callID: str = ""
-    structured: Any = None
-    content: list[dict[str, Any]] = []
-
-
-class SessionNextToolSuccessProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    callID: str = ""
-    structured: Any = None
-    content: list[dict[str, Any]] = []
-    provider: dict[str, Any] = {}
-
-
-class SessionNextToolFailedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    callID: str = ""
-    error: dict[str, Any] = {}
-    provider: dict[str, Any] = {}
-
-
-class SessionNextRetriedProps(BaseModel):
-    timestamp: float = 0.0
-    sessionID: str = ""
-    attempt: int = 0
-    error: dict[str, Any] = {}
-
-
-class SessionNextCompactionStartedProps(BaseModel):
-    timestamp: float = 0.0
     sessionID: str = ""
     reason: str = ""
 
 
-class SessionNextCompactionDeltaProps(BaseModel):
-    timestamp: float = 0.0
+class SessionInstructionsUpdatedProps(_EventProps):
+    """``session.instructions.updated``"""
+
     sessionID: str = ""
+    delta: dict[str, Any] = {}
+    text: str | None = None
+
+
+class SessionSyntheticProps(_EventProps):
+    """``session.synthetic``"""
+
+    sessionID: str = ""
+    text: str = ""
+    description: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+class SessionSkillActivatedProps(_EventProps):
+    """``session.skill.activated``"""
+
+    sessionID: str = ""
+    id: str = ""
+    name: str = ""
     text: str = ""
 
 
-class SessionNextCompactionEndedProps(BaseModel):
-    timestamp: float = 0.0
+class SessionShellStartedProps(_EventProps):
+    """``session.shell.started``"""
+
     sessionID: str = ""
-    text: str = ""
-    include: str | None = None
+    shell: dict[str, Any] = {}
 
 
-# ---------------------------------------------------------------------------
-# 5. Account events
-# ---------------------------------------------------------------------------
+class SessionShellEndedProps(_EventProps):
+    """``session.shell.ended``"""
+
+    sessionID: str = ""
+    shell: dict[str, Any] = {}
+    output: dict[str, Any] = {}
 
 
-class AccountAddedProps(BaseModel):
-    account: dict[str, Any] = {}
+class SessionStepStartedProps(_EventProps):
+    """``session.step.started``"""
 
-
-class AccountRemovedProps(BaseModel):
-    account: dict[str, Any] = {}
-
-
-class AccountSwitchedProps(BaseModel):
-    serviceID: str = ""
-    from_: str | None = None
-    to: str | None = None
-
-
-# ---------------------------------------------------------------------------
-# 6. Catalog / Model events
-# ---------------------------------------------------------------------------
-
-
-class CatalogModelUpdatedProps(BaseModel):
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    agent: str = ""
     model: dict[str, Any] = {}
+    snapshot: str | None = None
+    started: int = 0
 
 
-class ModelsDevRefreshedProps(BaseModel):
-    pass
+class SessionStepFirstTokenProps(_EventProps):
+    """``session.step.first-token``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
 
 
-# ---------------------------------------------------------------------------
-# 7. Permission events
-# ---------------------------------------------------------------------------
+class SessionStepStreamedProps(_EventProps):
+    """``session.step.streamed``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
 
 
-class PermissionAskedProps(BaseModel):
+class SessionStepEndedProps(_EventProps):
+    """``session.step.ended``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    finish: str = ""
+    rawFinish: str | None = None
+    native: dict[str, Any] | None = None
+    cost: float = 0.0
+    tokens: dict[str, Any] = {}
+    snapshot: str | None = None
+    files: list[Any] | None = None
+
+
+class SessionStepFailedProps(_EventProps):
+    """``session.step.failed``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    error: dict[str, Any] = {}
+    finish: str | None = None
+    rawFinish: str | None = None
+    native: dict[str, Any] | None = None
+    cost: float | None = None
+    tokens: dict[str, Any] | None = None
+    snapshot: str | None = None
+    files: list[Any] | None = None
+
+
+class SessionTextStartedProps(_EventProps):
+    """``session.text.started``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    ordinal: int = 0
+
+
+class SessionTextDeltaProps(_EventProps):
+    """``session.text.delta``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    ordinal: int = 0
+    delta: str = ""
+
+
+class SessionTextEndedProps(_EventProps):
+    """``session.text.ended``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    ordinal: int = 0
+    text: str = ""
+    native: dict[str, Any] | None = None
+
+
+class SessionReasoningStartedProps(_EventProps):
+    """``session.reasoning.started``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    ordinal: int = 0
+    native: dict[str, Any] | None = None
+
+
+class SessionReasoningDeltaProps(_EventProps):
+    """``session.reasoning.delta``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    ordinal: int = 0
+    delta: str = ""
+
+
+class SessionReasoningEndedProps(_EventProps):
+    """``session.reasoning.ended``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    ordinal: int = 0
+    text: str = ""
+    native: dict[str, Any] | None = None
+
+
+class SessionToolInputStartedProps(_EventProps):
+    """``session.tool.input.started``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    id: str = ""
+    name: str = ""
+
+
+class SessionToolInputDeltaProps(_EventProps):
+    """``session.tool.input.delta``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    id: str = ""
+    delta: str = ""
+
+
+class SessionToolInputEndedProps(_EventProps):
+    """``session.tool.input.ended``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    id: str = ""
+    text: str = ""
+
+
+class SessionToolCalledProps(_EventProps):
+    """``session.tool.called``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    id: str = ""
+    input: dict[str, Any] = {}
+    executed: bool = False
+    native: dict[str, Any] | None = None
+
+
+class SessionToolProgressProps(_EventProps):
+    """``session.tool.progress``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    id: str = ""
+    metadata: dict[str, Any] = {}
+
+
+class SessionToolSuccessProps(_EventProps):
+    """``session.tool.success``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    id: str = ""
+    content: list[Any] = []
+    metadata: dict[str, Any] | None = None
+    executed: bool = False
+    native: dict[str, Any] | None = None
+
+
+class SessionToolFailedProps(_EventProps):
+    """``session.tool.failed``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    id: str = ""
+    error: dict[str, Any] = {}
+    content: list[Any] | None = None
+    metadata: dict[str, Any] | None = None
+    executed: bool = False
+    native: dict[str, Any] | None = None
+
+
+class SessionRetryScheduledProps(_EventProps):
+    """``session.retry.scheduled``"""
+
+    sessionID: str = ""
+    assistantMessageID: str = ""
+    attempt: int = 0
+    at: int = 0
+    error: dict[str, Any] = {}
+
+
+class SessionCompactionStartedProps(_EventProps):
+    """``session.compaction.started``"""
+
+    sessionID: str = ""
+    reason: str = ""
+    inputID: str | None = None
+
+
+class SessionCompactionDeltaProps(_EventProps):
+    """``session.compaction.delta``"""
+
+    sessionID: str = ""
+    text: str = ""
+
+
+class SessionCompactionEndedProps(_EventProps):
+    """``session.compaction.ended``"""
+
+    sessionID: str = ""
+    reason: str = ""
+    model: dict[str, Any] | None = None
+    native: dict[str, Any] | None = None
+    text: str = ""
+    cost: float | None = None
+    tokens: dict[str, Any] | None = None
+
+
+class SessionCompactionFailedProps(_EventProps):
+    """``session.compaction.failed``"""
+
+    sessionID: str = ""
+    reason: str = ""
+    error: dict[str, Any] = {}
+    inputID: str | None = None
+    cost: float | None = None
+    tokens: dict[str, Any] | None = None
+
+
+class SessionRevertStagedProps(_EventProps):
+    """``session.revert.staged``"""
+
+    sessionID: str = ""
+    revert: dict[str, Any] = {}
+
+
+class SessionRevertClearedProps(_EventProps):
+    """``session.revert.cleared``"""
+
+    sessionID: str = ""
+
+
+class SessionRevertCommittedProps(_EventProps):
+    """``session.revert.committed``"""
+
+    sessionID: str = ""
+    to: str = ""
+
+
+class FilesystemChangedProps(_EventProps):
+    """``filesystem.changed``"""
+
+    file: str = ""
+    event: str = ""
+
+
+class ReferenceUpdatedProps(_EventProps):
+    """``reference.updated``"""
+
+
+class PermissionAskedProps(_EventProps):
+    """``permission.asked``"""
+
     id: str = ""
     sessionID: str = ""
-    permission: str = ""
-    patterns: list[str] = []
-    metadata: dict[str, Any] = {}
-    always: bool = False
-    tool: dict[str, Any] | None = None
+    action: str = ""
+    resources: list[Any] = []
+    save: list[Any] | None = None
+    metadata: dict[str, Any] | None = None
+    source: dict[str, Any] | None = None
+    message: str | None = None
 
 
-class PermissionRepliedProps(BaseModel):
+class PermissionRepliedProps(_EventProps):
+    """``permission.replied``"""
+
     sessionID: str = ""
     requestID: str = ""
     reply: str = ""
 
 
-# ---------------------------------------------------------------------------
-# 8. Question events
-# ---------------------------------------------------------------------------
+class PluginUpdatedProps(_EventProps):
+    """``plugin.updated``"""
 
 
-class QuestionAskedProps(BaseModel):
+class ProjectUpdatedProps(_EventProps):
+    """``project.updated``"""
+
     id: str = ""
-    sessionID: str = ""
-    questions: list[dict[str, Any]] = []
-    tool: dict[str, Any] | None = None
+    canonical: str = ""
+    vcs: str | None = None
+    name: str | None = None
+    icon: dict[str, Any] | None = None
+    commands: dict[str, Any] | None = None
+    time: dict[str, Any] = {}
+    sandboxes: list[Any] = []
 
 
-class QuestionRepliedProps(BaseModel):
-    sessionID: str = ""
-    requestID: str = ""
-    answers: list[dict[str, Any]] = []
+class WorktreeUpdatedProps(_EventProps):
+    """``worktree.updated``"""
+
+    projectID: str = ""
 
 
-class QuestionRejectedProps(BaseModel):
-    sessionID: str = ""
-    requestID: str = ""
+class WorktreeResolvedProps(_EventProps):
+    """``worktree.resolved``"""
+
+    projectID: str = ""
+    directory: str = ""
+    previous: str = ""
+    adopted: list[Any] | None = None
 
 
-# ---------------------------------------------------------------------------
-# 9. PTY events
-# ---------------------------------------------------------------------------
+class CommandUpdatedProps(_EventProps):
+    """``command.updated``"""
 
 
-class PtyCreatedProps(BaseModel):
+class ConfigUpdatedProps(_EventProps):
+    """``config.updated``"""
+
+
+class SkillUpdatedProps(_EventProps):
+    """``skill.updated``"""
+
+
+class PtyCreatedProps(_EventProps):
+    """``pty.created``"""
+
     info: dict[str, Any] = {}
 
 
-class PtyUpdatedProps(BaseModel):
+class PtyUpdatedProps(_EventProps):
+    """``pty.updated``"""
+
     info: dict[str, Any] = {}
 
 
-class PtyExitedProps(BaseModel):
+class PtyExitedProps(_EventProps):
+    """``pty.exited``"""
+
     id: str = ""
     exitCode: int = 0
 
 
-class PtyDeletedProps(BaseModel):
+class PtyDeletedProps(_EventProps):
+    """``pty.deleted``"""
+
     id: str = ""
 
 
-# ---------------------------------------------------------------------------
-# 10. File events
-# ---------------------------------------------------------------------------
+class PersistentPtyAddedProps(_EventProps):
+    """``persistent-pty.added``"""
 
-
-class FileEditedProps(BaseModel):
-    file: str = ""
-
-
-class FileWatcherUpdatedProps(BaseModel):
-    file: str = ""
-    event: str = ""
-
-
-# ---------------------------------------------------------------------------
-# 11. VCS events
-# ---------------------------------------------------------------------------
-
-
-class VcsBranchUpdatedProps(BaseModel):
-    branch: str | None = None
-
-
-# ---------------------------------------------------------------------------
-# 12. LSP events
-# ---------------------------------------------------------------------------
-
-
-class LspUpdatedProps(BaseModel):
-    pass
-
-
-class LspClientDiagnosticsProps(BaseModel):
-    serverID: str = ""
-    path: str = ""
-
-
-# ---------------------------------------------------------------------------
-# 13. MCP events
-# ---------------------------------------------------------------------------
-
-
-class McpToolsChangedProps(BaseModel):
-    server: str = ""
-
-
-class McpBrowserOpenFailedProps(BaseModel):
-    mcpName: str = ""
-    url: str = ""
-
-
-# ---------------------------------------------------------------------------
-# 14. Installation events
-# ---------------------------------------------------------------------------
-
-
-class InstallationUpdatedProps(BaseModel):
-    version: str = ""
-
-
-class InstallationUpdateAvailableProps(BaseModel):
-    version: str = ""
-
-
-# ---------------------------------------------------------------------------
-# 15. Project / Command / Todo / Workspace / Worktree / IDE
-# ---------------------------------------------------------------------------
-
-
-class ProjectUpdatedProps(BaseModel):
-    pass
-
-
-class CommandExecutedProps(BaseModel):
-    name: str = ""
     sessionID: str = ""
-    arguments: str = ""
-    messageID: str = ""
+    terminal: dict[str, Any] = {}
 
 
-class TodoUpdatedProps(BaseModel):
+class PersistentPtyRemovedProps(_EventProps):
+    """``persistent-pty.removed``"""
+
     sessionID: str = ""
-    todos: list[dict[str, Any]] = []
+    ptyID: str = ""
 
 
-class WorkspaceReadyProps(BaseModel):
-    name: str = ""
+class PersistentPtyUpdatedProps(_EventProps):
+    """``persistent-pty.updated``"""
+
+    sessionID: str = ""
+    terminal: dict[str, Any] = {}
 
 
-class WorkspaceFailedProps(BaseModel):
-    message: str = ""
+class ShellCreatedProps(_EventProps):
+    """``shell.created``"""
+
+    info: dict[str, Any] = {}
 
 
-class WorkspaceStatusProps(BaseModel):
-    workspaceID: str = ""
+class ShellExitedProps(_EventProps):
+    """``shell.exited``"""
+
+    id: str = ""
+    exit: float | None = None
     status: str = ""
 
 
-class WorktreeReadyProps(BaseModel):
-    name: str = ""
-    branch: str | None = None
+class ShellDeletedProps(_EventProps):
+    """``shell.deleted``"""
+
+    id: str = ""
 
 
-class WorktreeFailedProps(BaseModel):
-    message: str = ""
+class FormCreatedProps(_EventProps):
+    """``form.created``"""
+
+    form: dict[str, Any] = {}
 
 
-class IdeInstalledProps(BaseModel):
-    ide: str = ""
+class FormRepliedProps(_EventProps):
+    """``form.replied``"""
+
+    id: str = ""
+    sessionID: str = ""
+    answer: dict[str, Any] = {}
 
 
-# ---------------------------------------------------------------------------
-# 15. OpenCode 2.x events (``data`` payload instead of ``properties``)
-# ---------------------------------------------------------------------------
+class FormCancelledProps(_EventProps):
+    """``form.cancelled``"""
+
+    id: str = ""
+    sessionID: str = ""
 
 
-class V2EventProps(BaseModel):
-    """Base for v2 payloads: keeps unknown fields for forward compatibility."""
+class WebsearchUpdatedProps(_EventProps):
+    """``websearch.updated``"""
 
-    model_config = ConfigDict(extra="allow")
+
+class ArtifactUpdatedProps(_EventProps):
+    """``artifact.updated``"""
+
+
+class SessionStatusProps(_EventProps):
+    """``session.status``"""
+
+    sessionID: str = ""
+    status: dict[str, Any] = {}
+
+
+class SessionIdleProps(_EventProps):
+    """``session.idle``"""
 
     sessionID: str = ""
 
 
-class SessionV2PromptedProps(V2EventProps):
+class TuiPromptAppendProps(_EventProps):
+    """``tui.prompt.append``"""
+
     text: str = ""
 
 
-class SessionV2InboxProps(V2EventProps):
-    text: str = ""
+class TuiCommandExecuteProps(_EventProps):
+    """``tui.command.execute``"""
+
+    command: str = ""
 
 
-class SessionV2RenamedProps(V2EventProps):
-    title: str = ""
+class TuiToastShowProps(_EventProps):
+    """``tui.toast.show``"""
+
+    title: str | None = None
+    message: str = ""
+    variant: str = ""
+    duration: int | None = None
 
 
-class SessionV2AgentSwitchedProps(V2EventProps):
-    agent: str = ""
+class TuiSessionSelectProps(_EventProps):
+    """``tui.session.select``"""
+
+    sessionID: Any = None
 
 
-class SessionV2ModelSwitchedProps(V2EventProps):
-    model: dict[str, Any] = {}
+class InstallationUpdatedProps(_EventProps):
+    """``installation.updated``"""
+
+    version: str = ""
 
 
-class SessionV2TextDeltaProps(V2EventProps):
-    delta: str = ""
+class InstallationUpdateAvailableProps(_EventProps):
+    """``installation.update-available``"""
+
+    version: str = ""
 
 
-class SessionV2TextEndedProps(V2EventProps):
-    text: str = ""
+class VcsBranchUpdatedProps(_EventProps):
+    """``vcs.branch.updated``"""
+
+    branch: str | None = None
 
 
-class SessionV2ReasoningDeltaProps(V2EventProps):
-    reasoningID: str = ""
-    delta: str = ""
+class McpStatusChangedProps(_EventProps):
+    """``mcp.status.changed``"""
+
+    server: str = ""
 
 
-class SessionV2ReasoningEndedProps(V2EventProps):
-    reasoningID: str = ""
-    text: str = ""
+class McpResourcesChangedProps(_EventProps):
+    """``mcp.resources.changed``"""
+
+    server: str = ""
 
 
-class SessionV2StepStartedProps(V2EventProps):
-    agent: str = ""
-    model: dict[str, Any] = {}
-    snapshot: str | None = None
+class ExperimentalMcpEventProps(_EventProps):
+    """``experimental.mcp.event``"""
 
-
-class SessionV2StepEndedProps(V2EventProps):
-    finish: str = ""
-    cost: float = 0.0
-    tokens: dict[str, Any] = {}
-    snapshot: str | None = None
-
-
-class SessionV2StepFailedProps(V2EventProps):
-    error: Any = None
-
-
-class SessionV2UsageUpdatedProps(V2EventProps):
-    cost: float = 0.0
-    tokens: dict[str, Any] = {}
-
-
-class SessionV2ExecutionFailedProps(V2EventProps):
-    error: Any = None
-
-
-class SessionV2ExecutionSucceededProps(V2EventProps):
-    pass
-
-
-class SessionV2ToolInputStartedProps(V2EventProps):
-    callID: str = ""
-    name: str = ""
-
-
-class SessionV2ToolInputEndedProps(V2EventProps):
-    callID: str = ""
-    text: str = ""
-
-
-class SessionV2ToolCalledProps(V2EventProps):
-    callID: str = ""
-    tool: str = ""
-    input: dict[str, Any] = {}
-    provider: dict[str, Any] = {}
-
-
-class SessionV2ToolProgressProps(V2EventProps):
-    callID: str = ""
-    content: Any = []
-    structured: Any = None
-
-
-class SessionV2ToolSuccessProps(V2EventProps):
-    callID: str = ""
-    content: Any = []
-    structured: Any = None
-    provider: dict[str, Any] = {}
-
-
-class SessionV2ToolFailedProps(V2EventProps):
-    callID: str = ""
-    error: Any = None
-    provider: dict[str, Any] = {}
-
-
-class SessionV2PermissionAskedProps(V2EventProps):
     id: str = ""
-    permission: str = ""
-    action: str = ""
-    tool: dict[str, Any] | None = None
+    server: str = ""
+    name: str = ""
+    eventId: str = ""
+    timestamp: str = ""
+    data: Any = None
+    cursor: str = ""
+    truncated: bool | None = None
+
+
+class ServerConnectedProps(_EventProps):
+    """``server.connected``"""
+
+
+# Mapping from event type string to its ``data`` model
+EVENT_PROPS_REGISTRY: dict[str, type[BaseModel]] = {
+    "location.shutdown": LocationShutdownProps,
+    "models-dev.refreshed": ModelsDevRefreshedProps,
+    "credential.updated": CredentialUpdatedProps,
+    "credential.switched": CredentialSwitchedProps,
+    "integration.updated": IntegrationUpdatedProps,
+    "provider.updated": ProviderUpdatedProps,
+    "model.updated": ModelUpdatedProps,
+    "agent.updated": AgentUpdatedProps,
+    "session.created": SessionCreatedProps,
+    "session.agent.selected": SessionAgentSelectedProps,
+    "session.model.selected": SessionModelSelectedProps,
+    "session.moved": SessionMovedProps,
+    "session.renamed": SessionRenamedProps,
+    "session.metadata.updated": SessionMetadataUpdatedProps,
+    "session.permissions": SessionPermissionsProps,
+    "session.viewed": SessionViewedProps,
+    "session.archived": SessionArchivedProps,
+    "session.unarchived": SessionUnarchivedProps,
+    "session.usage.updated": SessionUsageUpdatedProps,
+    "session.deleted": SessionDeletedProps,
+    "session.forked": SessionForkedProps,
+    "session.inbox.delivered": SessionInboxDeliveredProps,
+    "session.inbox.enqueued": SessionInboxEnqueuedProps,
+    "session.inbox.cancelled": SessionInboxCancelledProps,
+    "session.inbox.delivery.changed": SessionInboxDeliveryChangedProps,
+    "session.execution.started": SessionExecutionStartedProps,
+    "session.execution.succeeded": SessionExecutionSucceededProps,
+    "session.execution.failed": SessionExecutionFailedProps,
+    "session.execution.interrupted": SessionExecutionInterruptedProps,
+    "session.instructions.updated": SessionInstructionsUpdatedProps,
+    "session.synthetic": SessionSyntheticProps,
+    "session.skill.activated": SessionSkillActivatedProps,
+    "session.shell.started": SessionShellStartedProps,
+    "session.shell.ended": SessionShellEndedProps,
+    "session.step.started": SessionStepStartedProps,
+    "session.step.first-token": SessionStepFirstTokenProps,
+    "session.step.streamed": SessionStepStreamedProps,
+    "session.step.ended": SessionStepEndedProps,
+    "session.step.failed": SessionStepFailedProps,
+    "session.text.started": SessionTextStartedProps,
+    "session.text.delta": SessionTextDeltaProps,
+    "session.text.ended": SessionTextEndedProps,
+    "session.reasoning.started": SessionReasoningStartedProps,
+    "session.reasoning.delta": SessionReasoningDeltaProps,
+    "session.reasoning.ended": SessionReasoningEndedProps,
+    "session.tool.input.started": SessionToolInputStartedProps,
+    "session.tool.input.delta": SessionToolInputDeltaProps,
+    "session.tool.input.ended": SessionToolInputEndedProps,
+    "session.tool.called": SessionToolCalledProps,
+    "session.tool.progress": SessionToolProgressProps,
+    "session.tool.success": SessionToolSuccessProps,
+    "session.tool.failed": SessionToolFailedProps,
+    "session.retry.scheduled": SessionRetryScheduledProps,
+    "session.compaction.started": SessionCompactionStartedProps,
+    "session.compaction.delta": SessionCompactionDeltaProps,
+    "session.compaction.ended": SessionCompactionEndedProps,
+    "session.compaction.failed": SessionCompactionFailedProps,
+    "session.revert.staged": SessionRevertStagedProps,
+    "session.revert.cleared": SessionRevertClearedProps,
+    "session.revert.committed": SessionRevertCommittedProps,
+    "filesystem.changed": FilesystemChangedProps,
+    "reference.updated": ReferenceUpdatedProps,
+    "permission.asked": PermissionAskedProps,
+    "permission.replied": PermissionRepliedProps,
+    "plugin.updated": PluginUpdatedProps,
+    "project.updated": ProjectUpdatedProps,
+    "worktree.updated": WorktreeUpdatedProps,
+    "worktree.resolved": WorktreeResolvedProps,
+    "command.updated": CommandUpdatedProps,
+    "config.updated": ConfigUpdatedProps,
+    "skill.updated": SkillUpdatedProps,
+    "pty.created": PtyCreatedProps,
+    "pty.updated": PtyUpdatedProps,
+    "pty.exited": PtyExitedProps,
+    "pty.deleted": PtyDeletedProps,
+    "persistent-pty.added": PersistentPtyAddedProps,
+    "persistent-pty.removed": PersistentPtyRemovedProps,
+    "persistent-pty.updated": PersistentPtyUpdatedProps,
+    "shell.created": ShellCreatedProps,
+    "shell.exited": ShellExitedProps,
+    "shell.deleted": ShellDeletedProps,
+    "form.created": FormCreatedProps,
+    "form.replied": FormRepliedProps,
+    "form.cancelled": FormCancelledProps,
+    "websearch.updated": WebsearchUpdatedProps,
+    "artifact.updated": ArtifactUpdatedProps,
+    "session.status": SessionStatusProps,
+    "session.idle": SessionIdleProps,
+    "tui.prompt.append": TuiPromptAppendProps,
+    "tui.command.execute": TuiCommandExecuteProps,
+    "tui.toast.show": TuiToastShowProps,
+    "tui.session.select": TuiSessionSelectProps,
+    "installation.updated": InstallationUpdatedProps,
+    "installation.update-available": InstallationUpdateAvailableProps,
+    "vcs.branch.updated": VcsBranchUpdatedProps,
+    "mcp.status.changed": McpStatusChangedProps,
+    "mcp.resources.changed": McpResourcesChangedProps,
+    "experimental.mcp.event": ExperimentalMcpEventProps,
+    "server.connected": ServerConnectedProps,
+}
+
+
+def parse_typed_event(data: str) -> StreamEvent:
+    """Like :func:`parse_stream_event`, but fills defaults from the typed model
+    registered for the event type (unknown types are returned as-is)."""
+    event = parse_stream_event(data)
+    props_cls = EVENT_PROPS_REGISTRY.get(event.type)
+    if props_cls is None:
+        return event
+    props = props_cls.model_construct(**event.properties).model_dump()
+    return event.model_copy(update={"properties": props})
+
+
+# ---------------------------------------------------------------------------
+# Tool event normalization (for TUI panels)
+# ---------------------------------------------------------------------------
 
 
 class ToolCallEvent(BaseModel):
-    """Normalized tool invocation, derived from ``tool.called`` events."""
+    """Normalized tool invocation derived from ``session.tool.called``."""
 
     call_id: str
     tool: str
@@ -685,7 +925,7 @@ class ToolCallEvent(BaseModel):
 
 
 class ToolResultEvent(BaseModel):
-    """Normalized tool outcome, derived from ``tool.success``/``tool.failed``."""
+    """Normalized tool outcome from ``session.tool.success``/``failed``."""
 
     call_id: str
     tool: str = ""
@@ -693,230 +933,42 @@ class ToolResultEvent(BaseModel):
     error: Any = None
 
 
-# Canonical 1.x names for v2 event types, used by ``StreamEvent.canonical_type``.
-V2_TO_V1_TYPES: dict[str, str] = {
-    "session.text.started": "session.next.text.started",
-    "session.text.delta": "session.next.text.delta",
-    "session.text.ended": "session.next.text.ended",
-    "session.reasoning.started": "session.next.reasoning.started",
-    "session.reasoning.delta": "session.next.reasoning.delta",
-    "session.reasoning.ended": "session.next.reasoning.ended",
-    "session.step.started": "session.next.step.started",
-    "session.step.ended": "session.next.step.ended",
-    "session.step.failed": "session.next.step.failed",
-    "session.execution.succeeded": "session.next.step.ended",
-    "session.execution.failed": "session.next.step.failed",
-    "session.tool.input.started": "session.next.tool.input.started",
-    "session.tool.input.delta": "session.next.tool.input.delta",
-    "session.tool.input.ended": "session.next.tool.input.ended",
-    "session.tool.called": "session.next.tool.called",
-    "session.tool.progress": "session.next.tool.progress",
-    "session.tool.success": "session.next.tool.success",
-    "session.tool.failed": "session.next.tool.failed",
-    "session.compaction.started": "session.next.compaction.started",
-    "session.compaction.delta": "session.next.compaction.delta",
-    "session.compaction.ended": "session.next.compaction.ended",
-    "session.agent.switched": "session.next.agent.switched",
-    "session.model.switched": "session.next.model.switched",
-}
-
-
-def iter_tool_events(events: Iterator[StreamEvent]) -> Iterator[ToolCallEvent | ToolResultEvent]:
-    """Yield normalized tool calls/results from a stream of typed events.
-
-    Results may arrive before their matching ``tool.called`` event is seen,
-    so the tool name is back-filled from ``call_id`` when available.
-    """
+def iter_tool_events(events: Iterable[StreamEvent]) -> Iterator[ToolCallEvent | ToolResultEvent]:
+    """Yield just tool calls and results from a mixed SSE event stream."""
     tools: dict[str, str] = {}
     for event in events:
-        kind = event.canonical_type
         props = event.properties
-        call_id = str(props.get("callID", ""))
-        if kind == "session.next.tool.called":
-            tool = str(props.get("tool", ""))
+        call_id = str(props.get("id") or props.get("callID") or "")
+        if event.type in ("session.tool.called", "session.next.tool.called"):
+            native = props.get("native") or {}
+            tool = str(
+                props.get("tool")
+                or props.get("name")
+                or (native.get("name") if isinstance(native, dict) else "")
+                or ""
+            )
             tools[call_id] = tool
-            yield ToolCallEvent(call_id=call_id, tool=tool, input=props.get("input") or {})
-        elif kind in ("session.next.tool.success", "session.next.tool.failed"):
-            tool = str(props.get("tool", "")) or tools.get(call_id, "")
+            yield ToolCallEvent(
+                call_id=call_id, tool=tool, input=props.get("input") or {}
+            )
+        elif event.type in (
+            "session.tool.success",
+            "session.tool.failed",
+            "session.next.tool.success",
+            "session.next.tool.failed",
+        ):
             content = props.get("content") or []
             if isinstance(content, str):
                 output = content
-            elif isinstance(content, list):
+            else:
                 output = "".join(
                     str(part.get("text", ""))
                     for part in content
                     if isinstance(part, dict)
                 )
-            else:
-                output = ""
-            output = output or str(props.get("structured") or "")
             yield ToolResultEvent(
                 call_id=call_id,
-                tool=tool,
+                tool=tools.get(call_id, ""),
                 output=output,
                 error=props.get("error"),
             )
-
-
-# ---------------------------------------------------------------------------
-# Union of all property models — for discriminated parsing
-# ---------------------------------------------------------------------------
-
-# Mapping from event type string to property model class
-EVENT_PROPS_REGISTRY: dict[str, type[BaseModel]] = {
-    # Server lifecycle
-    "server.connected": ServerConnectedProps,
-    "server.heartbeat": ServerHeartbeatProps,
-    "server.instance.disposed": ServerInstanceDisposedProps,
-    "global.disposed": GlobalDisposedProps,
-    # Session lifecycle
-    "session.created": SessionCreatedProps,
-    "session.updated": SessionUpdatedProps,
-    "session.deleted": SessionDeletedProps,
-    "session.status": SessionStatusProps,
-    "session.idle": SessionIdleProps,
-    "session.diff": SessionDiffProps,
-    "session.error": SessionErrorProps,
-    "session.compacted": SessionCompactedProps,
-    # Message & Part
-    "message.updated": MessageUpdatedProps,
-    "message.removed": MessageRemovedProps,
-    "message.part.updated": MessagePartUpdatedProps,
-    "message.part.removed": MessagePartRemovedProps,
-    "message.part.delta": MessagePartDeltaProps,
-    # Session.Next
-    "session.next.agent.switched": SessionNextAgentSwitchedProps,
-    "session.next.model.switched": SessionNextModelSwitchedProps,
-    "session.next.prompted": SessionNextPromptedProps,
-    "session.next.synthetic": SessionNextSyntheticProps,
-    "session.next.shell.started": SessionNextShellStartedProps,
-    "session.next.shell.ended": SessionNextShellEndedProps,
-    "session.next.step.started": SessionNextStepStartedProps,
-    "session.next.step.ended": SessionNextStepEndedProps,
-    "session.next.step.failed": SessionNextStepFailedProps,
-    "session.next.text.started": SessionNextTextStartedProps,
-    "session.next.text.delta": SessionNextTextDeltaProps,
-    "session.next.text.ended": SessionNextTextEndedProps,
-    "session.next.reasoning.started": SessionNextReasoningStartedProps,
-    "session.next.reasoning.delta": SessionNextReasoningDeltaProps,
-    "session.next.reasoning.ended": SessionNextReasoningEndedProps,
-    "session.next.tool.input.started": SessionNextToolInputStartedProps,
-    "session.next.tool.input.delta": SessionNextToolInputDeltaProps,
-    "session.next.tool.input.ended": SessionNextToolInputEndedProps,
-    "session.next.tool.called": SessionNextToolCalledProps,
-    "session.next.tool.progress": SessionNextToolProgressProps,
-    "session.next.tool.success": SessionNextToolSuccessProps,
-    "session.next.tool.failed": SessionNextToolFailedProps,
-    "session.next.retried": SessionNextRetriedProps,
-    "session.next.compaction.started": SessionNextCompactionStartedProps,
-    "session.next.compaction.delta": SessionNextCompactionDeltaProps,
-    "session.next.compaction.ended": SessionNextCompactionEndedProps,
-    # Account
-    "account.added": AccountAddedProps,
-    "account.removed": AccountRemovedProps,
-    "account.switched": AccountSwitchedProps,
-    # Catalog
-    "catalog.model.updated": CatalogModelUpdatedProps,
-    "models-dev.refreshed": ModelsDevRefreshedProps,
-    # Permission
-    "permission.asked": PermissionAskedProps,
-    "permission.replied": PermissionRepliedProps,
-    # Question
-    "question.asked": QuestionAskedProps,
-    "question.replied": QuestionRepliedProps,
-    "question.rejected": QuestionRejectedProps,
-    # PTY
-    "pty.created": PtyCreatedProps,
-    "pty.updated": PtyUpdatedProps,
-    "pty.exited": PtyExitedProps,
-    "pty.deleted": PtyDeletedProps,
-    # File
-    "file.edited": FileEditedProps,
-    "file.watcher.updated": FileWatcherUpdatedProps,
-    # VCS
-    "vcs.branch.updated": VcsBranchUpdatedProps,
-    # LSP
-    "lsp.updated": LspUpdatedProps,
-    "lsp.client.diagnostics": LspClientDiagnosticsProps,
-    # MCP
-    "mcp.tools.changed": McpToolsChangedProps,
-    "mcp.browser.open.failed": McpBrowserOpenFailedProps,
-    # Installation
-    "installation.updated": InstallationUpdatedProps,
-    "installation.update-available": InstallationUpdateAvailableProps,
-    # Project
-    "project.updated": ProjectUpdatedProps,
-    # Command
-    "command.executed": CommandExecutedProps,
-    # Todo
-    "todo.updated": TodoUpdatedProps,
-    # Workspace
-    "workspace.ready": WorkspaceReadyProps,
-    "workspace.failed": WorkspaceFailedProps,
-    "workspace.status": WorkspaceStatusProps,
-    # Worktree
-    "worktree.ready": WorktreeReadyProps,
-    "worktree.failed": WorktreeFailedProps,
-    # IDE
-    "ide.installed": IdeInstalledProps,
-    # OpenCode 2.x — same SSE stream, ``data`` instead of ``properties``
-    "session.prompted": SessionV2PromptedProps,
-    "session.inbox.enqueued": SessionV2InboxProps,
-    "session.inbox.delivered": SessionV2InboxProps,
-    "session.renamed": SessionV2RenamedProps,
-    "session.agent.switched": SessionV2AgentSwitchedProps,
-    "session.model.switched": SessionV2ModelSwitchedProps,
-    "session.text.started": SessionV2TextDeltaProps,
-    "session.text.delta": SessionV2TextDeltaProps,
-    "session.text.ended": SessionV2TextEndedProps,
-    "session.reasoning.started": SessionV2ReasoningDeltaProps,
-    "session.reasoning.delta": SessionV2ReasoningDeltaProps,
-    "session.reasoning.ended": SessionV2ReasoningEndedProps,
-    "session.step.started": SessionV2StepStartedProps,
-    "session.step.ended": SessionV2StepEndedProps,
-    "session.step.failed": SessionV2StepFailedProps,
-    "session.usage.updated": SessionV2UsageUpdatedProps,
-    "session.execution.succeeded": SessionV2ExecutionSucceededProps,
-    "session.execution.failed": SessionV2ExecutionFailedProps,
-    "session.tool.input.started": SessionV2ToolInputStartedProps,
-    "session.tool.input.delta": SessionV2TextDeltaProps,
-    "session.tool.input.ended": SessionV2ToolInputEndedProps,
-    "session.tool.called": SessionV2ToolCalledProps,
-    "session.tool.progress": SessionV2ToolProgressProps,
-    "session.tool.success": SessionV2ToolSuccessProps,
-    "session.tool.failed": SessionV2ToolFailedProps,
-    "session.permission.asked": SessionV2PermissionAskedProps,
-    "session.permission.replied": PermissionRepliedProps,
-    "session.question.asked": QuestionAskedProps,
-    "session.question.replied": QuestionRepliedProps,
-    "session.question.rejected": QuestionRejectedProps,
-    "session.compaction.started": SessionNextCompactionStartedProps,
-    "session.compaction.delta": SessionNextCompactionDeltaProps,
-    "session.compaction.ended": SessionNextCompactionEndedProps,
-}
-
-
-def parse_typed_event(data: str) -> StreamEvent:
-    """Parse an SSE event line into a typed ``StreamEvent``.
-
-    Works with both 1.x (``properties``) and 2.x (``data``) payloads. If the
-    event type is known, the payload is validated against the corresponding
-    ``*Props`` model; the original JSON is kept in ``StreamEvent.raw``.
-    """
-    raw = json.loads(data)
-    event_type = raw.get("type", "")
-    props_raw = _event_properties(raw)
-
-    props_cls = EVENT_PROPS_REGISTRY.get(event_type)
-    if props_cls is not None:
-        props = props_cls.model_construct(**props_raw)
-        props_dict: dict[str, Any] = props.model_dump()
-    else:
-        props_dict = dict(props_raw)
-
-    return StreamEvent(
-        id=raw.get("id", ""),
-        type=event_type,
-        properties=props_dict,
-        raw=raw,
-    )

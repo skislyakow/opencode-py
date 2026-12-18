@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 0.9.0
+**Current version**: 1.0.0
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -38,25 +38,23 @@ opencode-py/
 │   ├── _response_models.py    # Pydantic BaseModel response types (all endpoints)
 │   ├── _types.py              # NotGiven sentinel
 │   ├── _logs.py               # Logging via OPENCODE_LOG env var
-│   ├── _stream_events.py       # Typed Pydantic models for all SSE events (~75 types)
-│   ├── _tools.py              # ToolExecutor — run tools locally with permissions
-│   ├── _v2.py                 # opencode 2.x adapter: auth, /api paths, envelopes, SSE, polling, permissions
-│   ├── _v2_generated.py       # generated low-level v2 endpoints (58 operations, do not edit)
+│   ├── _stream_events.py       # ~100 typed v2 SSE event models (from /openapi.json) + tool normalization
+│   ├── _tools.py              # ToolExecutor — answers server permission requests
 │   ├── _errors.py             # Typed exception hierarchy (10+ classes)
 │   └── py.typed               # PEP 561 marker for type checkers
 ├── tests/
-│   ├── test_client.py         # 11 unit tests (sync, httpx MockTransport)
-│   ├── test_async_client.py   # 11 unit tests (async, httpx MockTransport)
-│   ├── test_opencode.py       # 9 tests (resolve_model, keep, structured, format)
-│   ├── test_v2_client.py      # 12 tests (auth, paths, envelopes, polling, SSE, generated, permissions)
+│   ├── test_client.py         # sync client tests (httpx MockTransport)
+│   ├── test_async_client.py   # async client tests (httpx MockTransport)
+│   ├── test_opencode.py       # sessions, SSE, permissions, streaming
+│   └── test_p0_gaps.py        # typed tool events, model helpers, 0.x aliases
 ├── scripts/
-│   ├── check-upstream.py      # Compare openapi.json with upstream GitHub (currently 404)
-│   └── generate_v2_client.py  # Generate _v2_generated.py from an OpenAPI spec
-├── demo.py                    # Live demo (38 endpoint checks)
+│   ├── check-upstream.py      # Verify SDK paths against the running server's /openapi.json
+│   └── gen-async-client.py    # Generate _async_client.py from _client.py
+├── demo.py                    # Live endpoint demo
 ├── live.py                    # Interactive multi-turn dialog (sync)
 ├── live_async.py              # Interactive multi-turn dialog (async)
 ├── live_streaming.py          # Streaming interactive dialog
-├── test_live.py               # Live integration test (v1 API)
+├── test_live.py               # Live integration test
 ├── test_live_v2.py            # Live smoke test for opencode 2.x
 ├── web/
 │   ├── server.py              # Start opencode + proxy for web UI
@@ -69,6 +67,29 @@ opencode-py/
 └── docs/
     └── opencode-docs-ru.md    # Russian docs from opencode.ai
 ```
+
+## opencode v2 API (since opencode v2.x)
+
+opencode v2 (tested v2.3.2) dropped the v1 HTTP API. Facts the SDK relies on:
+- Every endpoint is under `/api/*` and needs HTTP Basic auth, user `opencode`,
+  password from `OPENCODE_SERVER_PASSWORD` (or `OPENCODE_PASSWORD`). Without a
+  password env var `opencode serve` generates one and prints `server password ...`.
+- The spec is served by the running server at `GET /openapi.json` (auth required).
+  `python scripts/check-upstream.py` starts a server and checks every SDK path exists.
+- Responses are wrapped `{"data": ..., "location": {...}}`; paginated ones add `cursor`.
+- Directory scoping: `location[directory]=...` query param (deepObject); extra query
+  params are tolerated by every endpoint. Session create also takes `location` in the body.
+- The model is part of the session (`POST /api/session {model: {providerID, id}}`,
+  switch with `POST /api/session/{id}/model`). The prompt body is just `{text, files,
+  agents, skills, delivery}` — no model, no structured-output `format`.
+- `GET /api/event` SSE: `data: {"id","type","location","data": {...}}`, `: heartbeat` every 15s.
+  A prompt run: `session.inbox.enqueued` → `session.execution.started` →
+  `session.inbox.delivered` (inboxID = prompt message id) → step/text/reasoning/tool
+  events → `session.execution.succeeded|failed|interrupted`.
+- Tools run on the server. With an `ask` permission rule the server emits
+  `permission.asked`; reply via `POST /api/session/{id}/permission/{requestID}/reply`
+  `{decision: once|always|reject}`. A reject ends the run (`execution.interrupted`).
+- `POST /api/experimental/session/{id}/wait` blocks until idle (204).
 
 ## Current State (commit history)
 
@@ -92,26 +113,21 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `opencode(prompt, keep=True)` — multi-turn conversation in same session
 - `opencode(prompt, auto_tools=True)` — agentic tool execution (bash, write, edit, read, glob, grep) with permission system
 - `async_opencode(prompt, keep=True)` — async version of `opencode()`
-- Structured output — `format={"type": "json_schema", "schema": {...}}` on `ask()` / `prompt()` / `opencode()`
+- Structured output — not available in the v2 API; `format=` raises `OpencodeError`
 - Async full support — `AsyncOpendcode`, `AsyncOpendcodeClient`, `AsyncSession`
-- Streaming — `ask_stream()` (sync + async) via `/event` SSE, typed event models (`_stream_events.py` ~75 types), `collect=True` via `StreamResult`/`AsyncStreamResult`
-- V2 session prompt via SSE — `Session.prompt()` uses `POST /api/session/{id}/prompt` + `/event` SSE subscription with V1 fallback
-- Typed events on both versions — `parse_typed_event()` normalizes v2 `data` → `properties`; `StreamEvent.raw`/`.canonical_type`; `Session.prompt(collect=True)` returns captured events; `ToolCallEvent`/`ToolResultEvent` + `iter_tool_events()` for TUI
-- Session model control — `Session.use_model()` / `AsyncSession.use_model()` (catalog discovery wait + `POST /api/session/{id}/model`); high-level `model=` and `opencode(keep=True, model=...)` route through it; `V2Client.session_update(model=...)` shims the missing v2 PATCH
+- Streaming — `ask_stream()` (sync + async) via `GET /api/event`, typed event models (`_stream_events.py`, ~100 v2 types generated from `/openapi.json`), `collect=True` via `StreamResult`/`AsyncStreamResult`
+- Session prompt via SSE — `Session.prompt()` sends `POST /api/session/{id}/prompt` and follows `session.execution.*`; `OpencodeError` on execution failure; `wait=False` returns the queued user message
+- Typed events — `StreamEvent.properties` + `.session_id`/`.location`/`.created`; `ToolCallEvent`/`ToolResultEvent` and `iter_tool_events()` for TUI panels
+- Session model control — `Session.use_model()` / `AsyncSession.use_model()`, model at `create_session(model=...)`, high-level `model=` and `opencode(keep=True, model=...)` for boundary failover; `v2_api_*` aliases kept for 0.x call sites
 - Ephemeral port — auto-picks free port when `port=None` (default)
-- `session_delete_message()` — `DELETE /session/{sessionID}/message/{messageID}` with `Session.delete_message()` convenience method
-- `scripts/check-upstream.py` — fetches upstream openapi.json, flags needed changes
-- `OpendcodeResponse` dataclass with `collect=True` — returns `text` + raw events from all high-level APIs
+- `scripts/check-upstream.py` — verifies every SDK path against the running server's `/openapi.json`
+- `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
+- `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- `StreamResult` / `AsyncStreamResult` — `ask_stream(collect=True)` returns iterable wrapper with `.events` and `.text`
-- 38/38 live endpoints tested against opencode v1.17.13
-- **opencode 2.x support (v0.9.0)** — auto-detected at startup: server password from stdout → Basic Auth, `/api/*` prefix, `{"data": ...}` envelopes, flat prompt body, v2 SSE events (`session.text.delta`, `session.step.ended`); `V2Client`/`AsyncV2Client` exported; v1 path untouched
-- 75/75 unit tests passing (sync + async), including 12 v2 adapter tests
-- Live v2 smoke: `python test_live_v2.py` — 9/9 checks OK against opencode 2.2.7; v1.19.6 regression confirmed
-- `StreamResult` / `AsyncStreamResult` — wrappers for `ask_stream(collect=True)` exposing `.events` and `.text`
+- 76 unit tests passing (sync + async); live smoke: `python test_live_v2.py`
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `live.py`, `live_async.py`, `live_streaming.py`, `live_raw.py`, `live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
-- **Pydantic response models** — `HealthResponse`, `SessionResponse`, `FileContentResponse`, `ProviderResponse`, `V1SessionResponse` and more
+- **Pydantic response models** — `ServerInfoResponse`, `SessionResponse`, `PageResponse`, `ModelV2Info`, `ProviderV2Info` and more
 - **Retry logic** — exponential backoff with jitter, retries on 408/409/429/5xx and timeouts
 - **Typed error hierarchy** — `APIStatusError` → `BadRequestError`, `RateLimitError`, `InternalServerError`, etc.
 - **Logging** — `OPENCODE_LOG=debug` enables httpx debug logging
@@ -120,45 +136,13 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 
 ### Known issues to fix
 
-1. **Delivery enum mismatch** — npm v1.17.13 uses `"steer"/"queue"`, but upstream `dev` branch source also uses `"steer"/"queue"`. The local clone (`C:\Code\opencode`) has been modified to use `"immediate"/"deferred"` but this is NOT yet upstream. When upstream switches, update `_client.py:delivery="queue"` and `_async_client.py` to `"deferred"`. Run `scripts/check-upstream.py` to monitor.
+1. **`web/index.html`** still uses the v1 API and needs porting to `/api/*` + Basic Auth.
 
-2. ~~**Config format** — `Opencode(config={"model": "anthropic/..."})` fails because config expects `provider.{id}.options.apiKey` format.~~ **FIXED**: `opencode(model=...)` no longer puts model in server config — passes it per-request.
+2. **Deprecated 0.x aliases** (`v2_api_*`, `v2_session_*`) remain for downstream code; schedule their removal for a future major release.
 
-3. **`v2_session_wait` broken** — `POST /api/session/{sessionID}/wait` returns "Session wait is not available yet" in v1.17.13. **FIXED**: `Session.prompt()` now uses V2 prompt + `/event` SSE subscription, waits for `session.next.step.ended` event. Old fix (polling `v2_session_context()`) replaced.
-
-4. ~~**No async support** — `OpencodeClient` is sync-only.~~ **DONE**: Full async support.
-
-5. **Streaming delta format** — `ask_stream()` reads SSE events via `/event` but delta format may differ between server versions. Current implementation tested against opencode v1.17.13.
-
-6. ~~**No upstream monitoring**~~ **DONE**: `scripts/check-upstream.py` fetches upstream (note: upstream removed the static `openapi.json` in v2, so the script currently 404s — see item 8).
-
-7. **v1 helper methods on v2** — the 100+ hand-written v1 endpoint wrappers (files, VCS, LSP, tools, workspace, etc.) still target 1.x. On 2.x use the 58 generated `v2_api_*` methods from `_v2_generated.py` (regenerate with `scripts/generate_v2_client.py`). `auto_tools=True` now works on 2.x via server-side tool execution + permission replies.
-
-8. **`scripts/check-upstream.py` 404** — upstream no longer commits `packages/sdk/openapi.json` (v2 generates clients from `httpapi-codegen`). Either generate the spec from the local clone or point the script at the new generated source.
+3. **Offline mode / MCP bridge / TUI permission callbacks** are tracked in the Daneel backlog (`docs/opencode-py-gaps.md` there), not in this repository.
 
 ## Architecture
-
-### v2 adapter (v0.9.0)
-```
-create_opencode_server()
-  → reads "server password ..." from stdout (or OPENCODE_SERVER_PASSWORD)
-  → detects v2 (password line / /api/location probe)
-Opencode.start()
-  → V2Client(base_url, password)
-  → _v2_path(): "/session" → "/api/session"
-  → Basic Auth header on every request
-  → unwrap {"data": ...}
-Session.prompt()
-  → POST /api/session/{id}/prompt {"text": ..., "delivery": "steer"}
-  → poll GET /api/session/{id}/message until text/finish
-ask_stream()
-  → GET /api/event SSE → session.text.delta / session.execution.succeeded
-Session.ask(auto_tools=True)
-  → same prompt + SSE
-  → permission.asked → POST /api/session/{id}/permission/{req}/reply {"reply": "once"|"reject"}
-  → tools executed by the server (ToolExecutor policy only decides permissions)
-_low-level: V2Client mixes in _v2_generated.py (58 v2_api_* methods)
-```
 
 ### Opencode (high-level, context manager)
 ```
@@ -167,11 +151,13 @@ Opencode.__enter__()
   → OpencodeClient(base_url, ...)   # httpx client
   → return self
 Opencode.ask(prompt)
-  → create_session()
+  → create_session()                        # POST /api/session {model, location}
   → Session.prompt(text)
-    → v2_session_prompt(delivery="queue")  # send prompt
-    → v2_session_context()                  # poll until assistant message
-  → _extract_text(message)                  # extract text content
+    → event_subscribe()                     # GET /api/event (before prompting)
+    → session_prompt()                      # POST /api/session/{id}/prompt
+    → _PromptWatch                          # until session.execution.* for our prompt
+    → session_context() + _build_reply()    # merge assistant messages after the prompt
+  → _extract_text(message)                  # join text parts
 Opencode.__exit__()
   → OpencodeClient.close()
   → OpencodeServer.close()          # taskkill /T /F (win32) or SIGTERM (unix)
@@ -190,7 +176,7 @@ opencode(prompt)            # keep=False by default
   → Opencode.__exit__()                  # server closed
 ```
 When `keep=True`, state is reused across calls (same session, same server).
-Warns if different config/model passed. Clean up with `atexit` in scripts.
+Switches the session model when a new `model=` is passed; warns if config changed. Clean up with `atexit` in scripts.
 
 ### async_opencode() — async convenience function
 Identical to `opencode()` but uses `AsyncOpendcode` and `await`.
@@ -209,44 +195,37 @@ _request("GET"|"POST"|"DELETE"|"PATCH", path, params, json_body)
 with automatic `directory`/`workspace` query param injection via `_merge_params()`.
 
 ### Correct API paths (OpenAPI spec)
-V2 session operations:
+Core session operations (all under `/api`, Basic auth):
 ```
-POST /api/session/{sessionID}/prompt    — send prompt
-POST /api/session/{sessionID}/wait      — wait for idle (204, BROKEN in v1.17.13)
-GET  /api/session/{sessionID}/context   — get context messages (used for polling)
-GET  /api/session/{sessionID}/message   — list messages (paginated)
-POST /api/session/{sessionID}/compact   — compact
-GET  /api/session                       — list sessions
+POST /api/session                                — create (model, agent, location, permissions)
+POST /api/session/{sessionID}/prompt             — enqueue prompt (returns user message)
+POST /api/experimental/session/{sessionID}/wait  — block until idle (204)
+GET  /api/session/{sessionID}/context            — context messages (chronological)
+GET  /api/session/{sessionID}/message            — messages (paginated, newest first)
+POST /api/session/{sessionID}/model              — switch model
+POST /api/session/{sessionID}/interrupt          — abort
+GET  /api/event                                  — SSE event stream
 ```
 
-All other endpoints use V1 paths (see AGENTS.md of the upstream repo or inline comments in `_client.py`).
+`_async_client.py` is generated from `_client.py` by a mechanical sync→async
+transform — edit `_client.py`, then run `python scripts/gen-async-client.py` and
+`ruff format src/opencode/_async_client.py`; never
+edit the async client by hand.
 
 ### Tool Execution
 ```
-Session.ask(text, tool_executor=ToolExecutor())
-  → send user message (POST /session/:id/message)
-  → if tool-use parts: execute via ToolExecutor, send results, loop
-  → if no tool-use and not confirmed: auto-confirm "Exit plan mode"
-  → if no tool-use and confirmed: return text
+Tools run on the opencode server.
+Session.prompt(text, tool_executor=...)   # Session.ask() defaults to ToolExecutor()
+  → on permission.asked: tool_executor.decide(request) -> "once" | "reject"
+  → no tool_executor: reject (logged)
 
 ToolExecutor:
-  - permissions: allow/ask/deny per tool
-  - default: bash=ask, others=allow
-  - tools: bash, write, edit, read, glob, grep
+  - permissions: allow/ask/deny per permission action (shell, edit, ...)
+  - default: shell/bash=ask, others=allow
 ```
 
 ### Structured Output
-```
-prompt() / ask() / opencode() / async_opencode()
-  accept: format={"type": "json_schema", "schema": {...}, "retryCount": 2}
-  → body["format"] = format  (passed to V1 POST /session/:id/message)
-  → server injects StructuredOutput tool with toolChoice: "required"
-  → response may include "structured" field with parsed JSON
-  → _extract_text() returns JSON string when structured present
-
-Schema: opencode/big-pickle (DeepSeek) does NOT support tool_choice="required"
-        Need Claude/GPT-4 with API key.
-```
+Not available in the opencode v2 API; `format=` raises `OpencodeError`.
 
 ## Binary Management
 
@@ -386,8 +365,8 @@ python demo.py
 # Try a simple interactive test
 python -c "
 from opencode import OpencodeClient, create_opencode_server
-s = create_opencode_server()  # auto-port
-c = OpencodeClient(base_url=s.url)
+s = create_opencode_server()  # auto-port + random password
+c = OpencodeClient(base_url=s.url, password=s.password)
 print('Health:', c.health())
 c.close()
 s.close()

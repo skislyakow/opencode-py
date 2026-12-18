@@ -35,16 +35,18 @@ from opencode._opencode import Opencode, opencode
 from opencode._response_models import (
     AsyncStreamResult,
     OpencodeResponse,
+    PageResponse,
     RawResponse,
+    SessionResponse,
     StreamResult,
 )
 from opencode._server import OpencodeServer, create_opencode_server
 from opencode._session import Session
 from opencode._stream_events import (
-    MessagePartDeltaProps,
-    MessagePartUpdatedProps,
-    MessageUpdatedProps,
+    EVENT_PROPS_REGISTRY,
+    SessionExecutionFailedProps,
     SessionStatusProps,
+    SessionTextDeltaProps,
     StreamEvent,
     ToolCallEvent,
     ToolResultEvent,
@@ -53,7 +55,6 @@ from opencode._stream_events import (
     parse_typed_event,
 )
 from opencode._tools import ToolExecutor
-from opencode._v2 import AsyncV2Client, V2Client
 
 setup_logging()
 
@@ -97,10 +98,12 @@ __all__ = [
     "RateLimitError",
     "ServerStartupTimeoutError",
     "Session",
-    "MessagePartDeltaProps",
-    "MessagePartUpdatedProps",
-    "MessageUpdatedProps",
+    "EVENT_PROPS_REGISTRY",
+    "PageResponse",
+    "SessionExecutionFailedProps",
+    "SessionResponse",
     "SessionStatusProps",
+    "SessionTextDeltaProps",
     "StreamEvent",
     "ToolCallEvent",
     "ToolResultEvent",
@@ -110,8 +113,6 @@ __all__ = [
     "SessionMessage",
     "UnprocessableEntityError",
     "UserMessage",
-    "V2Client",
-    "AsyncV2Client",
     "create_opencode_server",
     "opencode",
     "parse_stream_event",

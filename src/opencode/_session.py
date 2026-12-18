@@ -1,128 +1,106 @@
 from __future__ import annotations
 
+import time
+from contextlib import closing
 from typing import Any, cast
 
-from opencode._client import OpencodeClient
+from opencode._client import OpencodeClient, model_ref
+from opencode._errors import APITimeoutError, OpencodeError
+from opencode._logs import logger
 from opencode._models import SessionMessage
-from opencode._response_models import OpencodeResponse, V1SessionResponse
-from opencode._stream_events import StreamEvent, parse_typed_event
+from opencode._response_models import OpencodeResponse, PageResponse, SessionResponse
+from opencode._stream_events import StreamEvent, parse_stream_event
 from opencode._tools import ToolExecutor
-from opencode._v2 import (
-    V2Client,
-    is_v2_client,
-    to_model_ref,
-    to_v1_model,
-    to_v2_model,
-    wait_for_model,
-)
+
+_FINISHED_EVENTS = {"session.execution.succeeded", "session.execution.interrupted"}
+
+
+def _check_format(format: dict[str, Any] | None) -> None:
+    if format is not None:
+        raise OpencodeError(
+            "Structured output (format=...) is not supported by the opencode v2 API"
+        )
+
+
+class _PromptWatch:
+    """Tracks SSE events for one prompt until its execution finishes.
+
+    Shared by :class:`Session` and :class:`AsyncSession`.
+    """
+
+    def __init__(self, session_id: str, prompt_id: str, *, collect: bool, quiet: bool):
+        self.session_id = session_id
+        self.prompt_id = prompt_id
+        self.collect = collect
+        self.quiet = quiet
+        self.delivered = False
+        self.done = False
+        self.events: list[StreamEvent] = []
+
+    def feed(self, line: str) -> StreamEvent | None:
+        """Process one SSE line; returns the event if it belongs to this session."""
+        if not line.startswith("data:"):
+            return None
+        event = parse_stream_event(line[5:].strip())
+        if event.session_id != self.session_id:
+            return None
+        if self.collect:
+            self.events.append(event)
+        props = event.properties
+        if event.type == "session.inbox.delivered" and props.get("inboxID") == self.prompt_id:
+            self.delivered = True
+        elif event.type == "session.tool.input.started" and not self.quiet:
+            print(f"\033[33m[Tool] {props.get('name', '')}\033[0m")
+        elif self.delivered and event.type in _FINISHED_EVENTS:
+            self.done = True
+        elif self.delivered and event.type == "session.execution.failed":
+            error = props.get("error") or {}
+            detail = error.get("message") if isinstance(error, dict) else None
+            raise OpencodeError(f"Session {self.session_id} failed: {detail or error}")
+        return event
+
+
+def _permission_reply(event: StreamEvent | None, tool_executor: ToolExecutor | None) -> str | None:
+    """Decision for a ``permission.asked`` event (``None`` for any other event)."""
+    if event is None or event.type != "permission.asked":
+        return None
+    request = event.properties
+    if tool_executor is not None:
+        return tool_executor.decide(request)
+    logger.warning(
+        "Rejecting permission request %s (%s): no tool_executor given",
+        request.get("id"),
+        request.get("action"),
+    )
+    return "reject"
+
+
+def _build_reply(messages: list[dict[str, Any]], prompt_id: str) -> SessionMessage:
+    """Merge every assistant message after the prompt into one reply message."""
+    ids = [m.get("id") for m in messages]
+    if prompt_id in ids:
+        start = ids.index(prompt_id) + 1
+    else:
+        users = [i for i, m in enumerate(messages) if m.get("type") == "user"]
+        start = users[-1] + 1 if users else 0
+    replies = [m for m in messages[start:] if m.get("type") == "assistant"]
+    if not replies:
+        return cast(SessionMessage, {"id": "", "type": "assistant", "content": [], "time": {}})
+    content = [part for m in replies for part in m.get("content", [])]
+    return cast(SessionMessage, {**replies[-1], "content": content})
+
+
+def _user_message(sent: Any, text: str) -> SessionMessage:
+    return cast(
+        SessionMessage,
+        {"id": sent.id or "", "type": "user", "text": text, "time": sent.time or {}},
+    )
 
 
 class Session:
     def __init__(self, client: OpencodeClient, session_id: str):
         self._client = client
         self.id = session_id
-        self._auto_confirmed: bool = False
-
-    def _prompt_v2(
-        self,
-        text: str,
-        *,
-        files: list[dict[str, Any]] | None = None,
-        agents: list[dict[str, Any]] | None = None,
-        references: list[dict[str, Any]] | None = None,
-        timeout: float = 600.0,
-        events: list[StreamEvent] | None = None,
-    ) -> SessionMessage | None:
-        """V2 prompt via SSE subscription. Returns None on failure (falls back to V1).
-
-        When *events* is provided, every typed event of this session is appended
-        to it — this is what makes ``prompt(collect=True)`` useful for UIs.
-        """
-        import time as _time
-
-        import httpx
-
-        try:
-            response = self._client.event_subscribe()
-            assert isinstance(response, httpx.Response)
-
-            prompt_body: dict[str, Any] = {"text": text}
-            if files:
-                prompt_body["files"] = files
-            if agents:
-                prompt_body["agents"] = agents
-            if references:
-                prompt_body["references"] = references
-
-            # Send V2 prompt (non-blocking)
-            self._client.v2_session_prompt(self.id, prompt_body, delivery="queue")
-
-            # Wait for step.ended for our session
-            start = _time.time()
-            our_prompt_seen = False
-
-            for line in response.iter_lines():
-                if _time.time() - start > timeout:
-                    break
-
-                if not line.startswith("data: "):
-                    continue
-
-                event = parse_typed_event(line[6:])
-                props = event.properties
-
-                sid = props.get("sessionID")
-                if sid not in (None, "", self.id):
-                    continue
-                if events is not None:
-                    events.append(event)
-
-                if event.type in ("session.next.prompted", "session.prompted"):
-                    our_prompt_seen = True
-                elif sid == self.id:
-                    # v2 does not emit session.prompted — any event for our
-                    # session proves the prompt was accepted.
-                    our_prompt_seen = True
-
-                if (
-                    event.type
-                    in (
-                        "session.next.step.ended",
-                        "session.execution.succeeded",
-                        "session.execution.failed",
-                    )
-                    and our_prompt_seen
-                ):
-                    _time.sleep(0.2)
-                    break
-
-            if not our_prompt_seen:
-                return None
-
-            # Read context to get the assistant message
-            ctx = self._client.v2_session_context(self.id)
-            messages: list[Any] = ctx.get("data", []) if isinstance(ctx, dict) else ctx
-
-            for msg in reversed(messages):
-                if isinstance(msg, dict) and msg.get("type") == "assistant":
-                    parts_list: list[dict[str, Any]] = []
-                    for p in msg.get("content", []):
-                        ptype = p.get("type", "")
-                        if ptype in ("text", "reasoning", "tool"):
-                            parts_list.append({"type": ptype, "text": p.get("text", "")})
-
-                    return cast(SessionMessage, {
-                        "id": msg.get("id", ""),
-                        "type": "assistant",
-                        "content": parts_list,
-                        "model": msg.get("model"),
-                        "time": msg.get("time", {}),
-                    })
-
-            return None
-
-        except Exception:
-            return None
 
     def prompt(
         self,
@@ -130,245 +108,111 @@ class Session:
         *,
         files: list[dict[str, Any]] | None = None,
         agents: list[dict[str, Any]] | None = None,
-        references: list[dict[str, Any]] | None = None,
-        model: dict[str, str] | None = None,
+        skills: list[dict[str, Any]] | None = None,
+        model: str | dict[str, str] | None = None,
         format: dict[str, Any] | None = None,
         wait: bool = True,
-        poll_interval: float = 0.5,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        tool_executor: ToolExecutor | None = None,
+        quiet: bool = True,
     ) -> OpencodeResponse | SessionMessage:
-        # SSE path works on both v1 and v2 servers; v2 emits ``data`` payloads
-        # which are normalized by parse_typed_event().
-        if wait and model is None and format is None:
-            events: list[StreamEvent] = []
-            v2_result = self._prompt_v2(
-                text,
-                files=files,
-                agents=agents,
-                references=references,
-                timeout=poll_timeout,
-                events=events if collect else None,
+        """Send a prompt and (by default) wait for the assistant's reply.
+
+        Uses ``POST /api/session/{id}/prompt`` and follows ``/api/event`` until
+        the execution finishes. ``model`` switches the session model first.
+        Permission requests are answered by ``tool_executor`` (rejected if
+        ``None``). With ``wait=False`` the queued user message is returned.
+        """
+        _check_format(format)
+        if model is not None:
+            self._client.session_switch_model(self.id, model)
+        if not wait:
+            sent = self._client.session_prompt(
+                self.id, text, files=files, agents=agents, skills=skills
             )
-            if v2_result is not None:
-                if collect:
-                    from opencode._opencode import _extract_text
-                    return OpencodeResponse(
-                        text=_extract_text(v2_result), events=events
+            return _user_message(sent, text)
+
+        deadline = time.monotonic() + poll_timeout
+        with closing(self._client.event_subscribe()) as stream:
+            sent = self._client.session_prompt(
+                self.id, text, files=files, agents=agents, skills=skills
+            )
+            watch = _PromptWatch(self.id, sent.id or "", collect=collect, quiet=quiet)
+            for line in stream.iter_lines():
+                event = watch.feed(line)
+                decision = _permission_reply(event, tool_executor)
+                if event is not None and decision is not None:
+                    self._client.session_permission_reply(self.id, event.properties["id"], decision)
+                if watch.done:
+                    break
+                if time.monotonic() > deadline:
+                    raise APITimeoutError(
+                        f"No reply from session {self.id} within {poll_timeout}s",
+                        request=stream.request,
                     )
-                return v2_result
+            else:
+                raise OpencodeError(f"Event stream closed before session {self.id} finished")
 
-        # Model on v2 is applied via the session switch endpoint, not the
-        # prompt body (which only carries text).
-        if model and is_v2_client(self._client):
-            self.use_model(model)
-
-        # Fall back to V1
-        parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
-        body: dict[str, Any] = {"parts": parts}
-        if model:
-            body["model"] = model
-        if format:
-            body["format"] = format
-
-        result = self._client.session_send(self.id, body)
-
-        parts_list = (
-            result.parts if isinstance(result, V1SessionResponse) else result.get("parts", [])
-        )
-        info = result.info if isinstance(result, V1SessionResponse) else result.get("info", {})
-        structured = getattr(result, "structured", None) or info.get("structured")
-        text_parts: list[dict[str, Any]] = []
-        for p in parts_list:
-            ptype = p.get("type", "")
-            if ptype in ("text", "reasoning", "tool"):
-                text_parts.append({"type": ptype, "text": p.get("text", "")})
-        msg: dict[str, Any] = {
-            "id": info.get("id", ""),
-            "type": "assistant",
-            "content": text_parts,
-            "model": info.get("model"),
-            "time": info.get("time", {}),
-        }
-        if structured is not None:
-            msg["structured"] = structured
-        result_msg = cast(SessionMessage, msg)
+        reply = _build_reply(self._client.session_context(self.id), sent.id or "")
         if collect:
             from opencode._opencode import _extract_text
 
-            return OpencodeResponse(text=_extract_text(result_msg))
-        return result_msg
+            return OpencodeResponse(text=_extract_text(reply), events=list(watch.events))
+        return reply
 
     def ask(
         self,
         text: str,
         *,
         files: list[dict[str, Any]] | None = None,
-        model: dict[str, str] | None = None,
+        model: str | dict[str, str] | None = None,
         format: dict[str, Any] | None = None,
-        max_tool_rounds: int = 25,
         tool_executor: ToolExecutor | None = None,
         quiet: bool = False,
+        poll_timeout: float = 600.0,
         collect: bool = False,
     ) -> OpencodeResponse | SessionMessage:
-        if tool_executor is None:
-            tool_executor = ToolExecutor()
+        """Like :meth:`prompt`, answering permission requests with ``tool_executor``
+        (default :class:`ToolExecutor`, which asks on the console before shell commands)."""
+        return self.prompt(
+            text,
+            files=files,
+            model=model,
+            format=format,
+            poll_timeout=poll_timeout,
+            collect=collect,
+            tool_executor=tool_executor or ToolExecutor(),
+            quiet=quiet,
+        )
 
-        if model and is_v2_client(self._client):
-            self.use_model(model)
-
-        if is_v2_client(self._client):
-            from opencode._opencode import _extract_text
-            from opencode._v2 import v2_ask
-
-            def decide(action: str, payload: dict[str, Any]) -> str:
-                permit = tool_executor.permission_for(action)
-                if permit == "deny":
-                    return "reject"
-                if permit == "ask":
-                    return (
-                        "once"
-                        if tool_executor.confirm_tool(action, payload)
-                        else "reject"
-                    )
-                return "once"
-
-            message, events = v2_ask(self._client, self.id, text, decide)
-            result_msg = cast(SessionMessage, message)
-            if collect:
-                return OpencodeResponse(text=_extract_text(result_msg), events=events)
-            return result_msg
-
-        parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
-        if files:
-            parts.extend(files)
-
-        for _round in range(max_tool_rounds):
-            body: dict[str, Any] = {"parts": parts}
-            if model:
-                body["model"] = model
-            if format:
-                body["format"] = format
-
-            result = self._client.session_send(self.id, body)
-            if not isinstance(result, V1SessionResponse) and not isinstance(result, dict):
-                early_msg = cast(SessionMessage, result)
-                if collect:
-                    from opencode._opencode import _extract_text
-                    return OpencodeResponse(text=_extract_text(early_msg))
-                return early_msg
-
-            parts_list = (
-                result.parts if isinstance(result, V1SessionResponse) else result.get("parts", [])
-            )
-            info = result.info if isinstance(result, V1SessionResponse) else result.get("info", {})
-
-            tool_uses = [p for p in parts_list if p.get("type") == "tool-use"]
-            if tool_uses:
-                self._auto_confirmed = True
-                results: list[dict[str, Any]] = []
-                for tu in tool_uses:
-                    tool_name = tu.get("tool", {}).get("name", "")
-                    tool_input = tu.get("tool", {}).get("input", {})
-                    tool_id = tu.get("toolUseID", "")
-                    if not quiet:
-                        print(f"\033[33m[Tool] {tool_name}\033[0m")
-                    output = tool_executor.execute(tool_name, tool_input)
-                    results.append(
-                        {
-                            "type": "tool-result",
-                            "toolUseID": tool_id,
-                            "tool": {"name": tool_name},
-                            "output": output,
-                        }
-                    )
-
-                parts = results
-                continue
-
-            # No tool-use parts — model may be planning or asking.
-            if not self._auto_confirmed:
-                self._auto_confirmed = True
-                parts = [
-                    {
-                        "type": "text",
-                        "text": "Exit plan mode and proceed. Use tools as needed.",
-                    }
-                ]
-                continue
-
-            # Final response (no tool calls, already confirmed)
-            text_parts: list[dict[str, Any]] = []
-            for p in parts_list:
-                ptype = p.get("type", "")
-                if ptype in ("text", "reasoning", "tool"):
-                    text_parts.append({"type": ptype, "text": p.get("text", "")})
-            msg: dict[str, Any] = {
-                "id": info.get("id", ""),
-                "type": "assistant",
-                "content": text_parts,
-                "model": info.get("model"),
-                "time": info.get("time", {}),
-            }
-            structured = getattr(result, "structured", None) or info.get("structured")
-            if structured is not None:
-                msg["structured"] = structured
-            result_msg = cast(SessionMessage, msg)
-            if collect:
-                from opencode._opencode import _extract_text
-                return OpencodeResponse(text=_extract_text(result_msg))
-            return result_msg
-
-        raise RuntimeError(f"Tool loop exceeded {max_tool_rounds} rounds")
-
-    def use_model(
-        self,
-        model: str | dict[str, str],
-        *,
-        wait_for_discovery: bool = True,
-        timeout: float = 15.0,
-    ) -> dict[str, str]:
-        """Switch this session's model, preserving its conversation history.
-
-        Accepts ``"provider/model"``, v1 ``{"providerID", "modelID"}`` or v2
-        ``{"providerID", "id"}``. On v2 the model must be present in the server
-        catalog first (Ollama discovery is asynchronous).
-        """
-        is_v2 = is_v2_client(self._client)
-        if is_v2 and wait_for_discovery:
-            ref = wait_for_model(self._client, model, timeout=timeout)
-        else:
-            ref = to_model_ref(model)
-        if is_v2:
-            cast(V2Client, self._client).v2_api_session_switch_model(
-                self.id, {"model": to_v2_model(ref)}
-            )
-        else:
-            self._client.session_update(self.id, model=to_v1_model(ref))
+    def use_model(self, model: str | dict[str, str]) -> dict[str, str]:
+        """Switch this session's model without losing its history (0.x API)."""
+        ref = model_ref(model)
+        assert ref is not None
+        self._client.session_switch_model(self.id, ref)
         return ref
 
-    def messages(self, **kwargs: Any) -> Any:
-        return self._client.v2_session_messages(self.id, **kwargs)
+    def info(self) -> SessionResponse:
+        return self._client.session_get(self.id)
 
-    def context(self, **kwargs: Any) -> list[SessionMessage]:
-        ctx = self._client.v2_session_context(self.id, **kwargs)
-        messages = ctx.get("data", []) if isinstance(ctx, dict) else ctx
-        return cast("list[SessionMessage]", messages)
+    def messages(self, **params: Any) -> PageResponse:
+        return self._client.session_messages(self.id, **params)
 
-    def delete_message(self, message_id: str, **kwargs: Any) -> Any:
-        return self._client.session_delete_message(self.id, message_id, **kwargs)
+    def context(self) -> list[SessionMessage]:
+        return cast("list[SessionMessage]", self._client.session_context(self.id))
 
     def compact(self) -> Any:
-        return self._client.v2_session_compact(self.id)
+        return self._client.session_compact(self.id)
 
     def abort(self) -> Any:
-        return self._client.session_abort(self.id)
+        return self._client.session_interrupt(self.id)
 
-    def fork(self, **kwargs: Any) -> Any:
-        return self._client.session_fork(self.id, **kwargs)
+    def fork(self, *, before: str | None = None) -> SessionResponse:
+        return self._client.session_fork(self.id, before=before)
 
     def diff(self) -> Any:
         return self._client.session_diff(self.id)
 
-    def todo(self) -> Any:
-        return self._client.session_todo(self.id)
+    def delete(self) -> None:
+        self._client.session_delete(self.id)

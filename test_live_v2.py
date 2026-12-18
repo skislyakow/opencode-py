@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 
-from opencode import AsyncOpendcode, Opencode, V2Client
+from opencode import AsyncOpendcode, Opencode, OpencodeClient
 
 checks: list[str] = []
 
@@ -23,8 +23,8 @@ def check(label: str, fn: object) -> None:
 
 def main() -> None:
     with Opencode(server_timeout=30, client_timeout=120) as ai:
-        check("server detected as v2", lambda: ai.server.is_v2)
-        check("client is V2Client", lambda: isinstance(ai.client, V2Client))
+        check("server password generated", lambda: bool(ai.server.password))
+        check("client is OpencodeClient", lambda: isinstance(ai.client, OpencodeClient))
         check("health", lambda: ai.client.health())
         check("session create", lambda: ai.client.session_create().id)
         check("ask", lambda: ai.ask("Reply with just: OK"))

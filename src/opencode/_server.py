@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
-import threading
 import time
 from typing import Any
 
@@ -13,21 +13,16 @@ from opencode._binary import ensure_opencode
 from opencode._errors import ServerStartupTimeoutError
 from opencode._process import stop
 
+SERVER_USERNAME = "opencode"
+
 
 class OpencodeServer:
-    def __init__(
-        self,
-        proc: subprocess.Popen[bytes],
-        url: str,
-        binary: str,
-        password: str | None = None,
-        is_v2: bool = False,
-    ):
+    def __init__(self, proc: subprocess.Popen[bytes], url: str, binary: str, password: str):
         self._proc = proc
         self.url = url
         self.binary = binary
+        self.username = SERVER_USERNAME
         self.password = password
-        self.is_v2 = is_v2
 
     def close(self) -> None:
         stop(self._proc)
@@ -54,12 +49,23 @@ def create_opencode_server(
     timeout: float = 30.0,
     config: dict[str, Any] | None = None,
     opencode_binary: str | None = None,
+    password: str | None = None,
 ) -> OpencodeServer:
+    """Start ``opencode serve`` and wait until it is listening.
+
+    The v2 server requires HTTP Basic auth (user ``opencode``) on ``/api/*``.
+    A random password is generated unless ``password`` is given; it is passed
+    to the server via ``OPENCODE_SERVER_PASSWORD`` and exposed as
+    :attr:`OpencodeServer.password`.
+    """
     binary = opencode_binary or ensure_opencode()
     port = port if port is not None else _find_free_port(hostname)
+    password = password or secrets.token_urlsafe(32)
 
     args = [binary, "serve", f"--hostname={hostname}", f"--port={port}"]
     env = os.environ.copy()
+    env.pop("OPENCODE_PASSWORD", None)
+    env["OPENCODE_SERVER_PASSWORD"] = password
     if config:
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
 
@@ -70,52 +76,32 @@ def create_opencode_server(
         env=env,
     )
 
-    stdout_lines: list[str] = []
-
-    def _collect_stdout() -> None:
-        if proc.stdout:
-            for raw in proc.stdout:
-                stdout_lines.append(raw.decode("utf-8", errors="replace").strip())
-
-    threading.Thread(target=_collect_stdout, daemon=True).start()
-
-    env_password = os.environ.get("OPENCODE_SERVER_PASSWORD") or None
-    password = env_password
-    saw_password_line = False
     start_time = time.monotonic()
     output = ""
     url: str | None = None
-    index = 0
 
-    def _consume_line(decoded: str) -> None:
-        nonlocal url, password, saw_password_line, output
-        output_line = decoded + "\n"
-        output += output_line
+    while time.monotonic() - start_time < timeout:
+        line = proc.stdout.readline() if proc.stdout else b""
+        if not line:
+            if proc.poll() is not None:
+                stderr_output = ""
+                if proc.stderr:
+                    stderr_output = proc.stderr.read().decode("utf-8", errors="replace")
+                raise RuntimeError(
+                    f"opencode exited with code {proc.returncode}"
+                    f"\nstdout: {output}"
+                    f"\nstderr: {stderr_output}"
+                )
+            time.sleep(0.05)
+            continue
+
+        decoded = line.decode("utf-8", errors="replace").strip()
+        output += decoded + "\n"
+
         m = re.search(r"on\s+(https?://[^\s]+)", decoded)
         if m:
             url = m.group(1)
-        pw = re.search(r"server password (\S+)", decoded)
-        if pw:
-            password = pw.group(1)
-            saw_password_line = True
-
-    while time.monotonic() - start_time < timeout:
-        while index < len(stdout_lines):
-            decoded = stdout_lines[index]
-            index += 1
-            _consume_line(decoded)
-        if url:
             break
-        if proc.poll() is not None:
-            stderr_output = ""
-            if proc.stderr:
-                stderr_output = proc.stderr.read().decode("utf-8", errors="replace")
-            raise RuntimeError(
-                f"opencode exited with code {proc.returncode}"
-                f"\nstdout: {output}"
-                f"\nstderr: {stderr_output}"
-            )
-        time.sleep(0.05)
 
     if not url:
         stop(proc)
@@ -131,31 +117,4 @@ def create_opencode_server(
             f"\nstderr: {stderr_output}",
         )
 
-    # v2 prints a generated password right after the listening line.
-    if not password:
-        deadline = time.monotonic() + 0.75
-        while time.monotonic() < deadline and index < len(stdout_lines):
-            decoded = stdout_lines[index]
-            index += 1
-            _consume_line(decoded)
-            if password:
-                break
-
-    is_v2 = saw_password_line
-    if not is_v2 and password:
-        # A password supplied via env is also used by v1; probe to disambiguate.
-        import httpx
-
-        try:
-            probe = httpx.get(
-                f"{url}/api/location",
-                auth=("opencode", password),
-                timeout=2.0,
-            )
-            is_v2 = probe.status_code == 200 and "json" in probe.headers.get(
-                "content-type", ""
-            )
-        except Exception:
-            is_v2 = False
-
-    return OpencodeServer(proc, url, binary, password=password, is_v2=is_v2)
+    return OpencodeServer(proc, url, binary, password)

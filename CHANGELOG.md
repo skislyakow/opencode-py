@@ -1,18 +1,70 @@
 # Changelog
 
+## 1.0.0 (unreleased) — opencode v2 API (breaking)
+
+opencode v2 (tested with v2.3.2) removed the v1 HTTP API: every endpoint now
+lives under `/api/*` behind HTTP Basic auth, so v1 calls such as
+`POST /session` fail with `405 Method Not Allowed`.
+
+- fix(server): `create_opencode_server()` generates a password, passes it via
+  `OPENCODE_SERVER_PASSWORD` and exposes `server.password` / `server.username`
+- feat(client): `password` / `username` on `OpencodeClient` and
+  `AsyncOpendcodeClient` (Basic auth; defaults to `$OPENCODE_SERVER_PASSWORD`)
+- fix(client): all methods rewritten for the v2 API; `{"data": ...}` envelope
+  unwrapped, paginated lists return `PageResponse`, `directory` sent as
+  `location[directory]`, SSE subscribe raises on HTTP errors
+- fix(client): `copy()` / `with_options()` ignored overrides (inverted `is_given`)
+- refactor(client): `_async_client.py` is generated from `_client.py` by
+  `scripts/gen-async-client.py`; a regression in that generator (non-UTF-8
+  output) is fixed
+- fix(session): `Session.prompt()` uses `POST /api/session/{id}/prompt` + `/api/event`
+  until `session.execution.*`; multi-step assistant messages are merged; execution
+  failures raise `OpencodeError`; `wait=False` returns the queued user message
+- fix(opencode): `Opencode(model=...)` sets the model at session creation;
+  `prompt(model=...)` switches it via `POST /api/session/{id}/model`
+- fix(stream): `ask_stream()` yields `session.text.delta`
+- refactor(tools): tools run on the server; `ToolExecutor` now answers
+  `permission.asked` requests (`decide()`), local tool execution removed
+- refactor(models): response models and ~100 SSE event models regenerated from
+  the v2 `/openapi.json`
+- chore(scripts): `check-upstream.py` checks every SDK endpoint against a spec
+  (default: the local `opencode serve`)
+- compat: 0.x call sites keep working via `Session.use_model()`,
+  `v2_api_model_list()`, `v2_api_session_switch_model()`, `v2_session_prompt()`,
+  `v2_session_context()` aliases and `model=` on `ask()`/`ask_stream()`/keep mode
+- feat(events): `prompt(collect=True)` and `ask_stream(collect=True)` return typed
+  `StreamEvent` objects; `ToolCallEvent`/`ToolResultEvent` and
+  `iter_tool_events()` remain available for TUI panels
+
+Removed (no v2 equivalent): `workspace` option, structured output (`format=` now
+raises), `session_send` / v1 message endpoints, `session_delete_message`,
+`session_todo`, share/unshare, LSP/formatter/tool-list/question/TUI/sync/workspace
+endpoints, `max_tool_rounds` / `poll_interval` / `references` parameters.
+Renamed: `v2_session_*` -> `session_*`, `file_*` -> `fs_*`, `app_agents` ->
+`agent_list`, `v2_model_list` -> `model_list`, `v2_provider_*` -> `provider_*`,
+`session_abort` -> `session_interrupt`, `global_event` -> `event_subscribe`;
+`health()` now returns `ServerInfoResponse` from `GET /api/info`.
+
+Migration: use `session_*` client methods, `fs_*` for files, `session_interrupt()`
+instead of `abort()`, and set the model when creating the session. The old
+`v2_*` aliases above are deprecated and will be removed in a future release.
+
+Thanks to Mark Starikov (@mark-starikov-lynxx) for the v2 protocol work this
+release is based on.
+
 ## v0.9.0 (2026-11-23)
 
 - feat(events): normalize v1 `properties` and v2 `data` SSE payloads into typed `StreamEvent` Pydantic models; `parse_typed_event()` now knows the v2 event vocabulary (`session.text.*`, `session.tool.*`, `session.usage.updated`, `session.execution.failed`, ...), with `.raw` and `.canonical_type` for compatibility
 - feat(events): `prompt(collect=True)` now returns the events captured during the SSE prompt instead of `events=[]`; `ask_stream(collect=True)` yields `StreamEvent` objects on both v1 and v2
 - feat(events): add `ToolCallEvent`/`ToolResultEvent` and `iter_tool_events()` for TUI panels
-- feat(v2): `Session.use_model()` / `AsyncSession.use_model()` switch models on the session boundary (with catalog discovery wait); `Opencode.ask/ask_stream(model=...)`, `create_session(model=...)`, `opencode(keep=True, model=...)` and async equivalents use it; `V2Client.session_update(model=...)` shims the missing `PATCH /session/{id}`
+- feat(v2): `Session.use_model()` / `AsyncSession.use_model()` switch models on the session boundary; high-level `model=` routes through it
 - feat(v2): support opencode 2.x out of the box — Basic Auth from the generated password, `/api` routes, `{"data": ...}` envelopes, flat prompt body, v2 SSE events
 - feat(server): capture generated password at startup and detect v1 vs v2 automatically
 - feat(client): `password`/`username` options on sync and async clients; `V2Client`/`AsyncV2Client` exported
 - feat(stream): sync/async streaming adapted to `session.text.delta` and `session.step.ended` events
 - fix(session): skip the v1-only SSE prompt path when connected to a v2 server; poll messages until real text or finish marker
 - feat(v2): server-side tool execution — permission requests are auto-replied according to `ToolExecutor` policy ("once"/"reject"), so `auto_tools=True` now works on 2.x
-- feat(client): 58 generated low-level `/api/*` methods (`V2GeneratedEndpoints`/`AsyncV2GeneratedEndpoints`) via `scripts/generate_v2_client.py`
+- feat(client): 58 generated low-level `/api/*` methods via `scripts/generate_v2_client.py`
 - feat(tools): `ToolExecutor.permission_for()` and `confirm_tool()` public helpers
 - test(v2): 12 unit tests for auth, paths, envelopes, polling, streaming, generated endpoints and permissions; `test_live_v2.py` live smoke test
 - docs(readme): document v1/v2 version matrix, generated endpoints and limitations
