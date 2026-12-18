@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.0.0
+**Current version**: 1.1.0
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -46,16 +46,18 @@ opencode-py/
 │   ├── test_client.py         # sync client tests (httpx MockTransport)
 │   ├── test_async_client.py   # async client tests (httpx MockTransport)
 │   ├── test_opencode.py       # sessions, SSE, permissions, streaming
-│   └── test_p0_gaps.py        # typed tool events, model helpers, 0.x aliases
+│   ├── test_p0_gaps.py        # typed tool events, model helpers, 0.x aliases
+│   ├── test_session_features.py # state, failover hook, async permissions
+│   ├── test_mcp_bridge.py     # in-process MCP bridge
+│   └── test_offline.py        # offline flag
 ├── scripts/
 │   ├── check-upstream.py      # Verify SDK paths against the running server's /openapi.json
 │   └── gen-async-client.py    # Generate _async_client.py from _client.py
-├── demo.py                    # Live endpoint demo
-├── live.py                    # Interactive multi-turn dialog (sync)
-├── live_async.py              # Interactive multi-turn dialog (async)
-├── live_streaming.py          # Streaming interactive dialog
-├── test_live.py               # Live integration test
-├── test_live_v2.py            # Live smoke test for opencode 2.x
+├── examples/
+│   ├── README.md              # How to run the live scripts
+│   ├── demo.py                # Quick tour of the v2 API
+│   └── live/                  # live.py, live_async.py, streaming, raw, SSE,
+│                              # mcp_bridge.py, test_live*.py, test_all.py
 ├── web/
 │   ├── server.py              # Start opencode + proxy for web UI
 │   └── index.html             # Chat interface (vanilla JS)
@@ -124,15 +126,18 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 76 unit tests passing (sync + async); live smoke: `python test_live_v2.py`
+- 91 unit tests passing (sync + async); live smoke: `python examples/live/test_live_v2.py`
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
-- `live.py`, `live_async.py`, `live_streaming.py`, `live_raw.py`, `live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
+- `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
 - **Pydantic response models** — `ServerInfoResponse`, `SessionResponse`, `PageResponse`, `ModelV2Info`, `ProviderV2Info` and more
 - **Retry logic** — exponential backoff with jitter, retries on 408/409/429/5xx and timeouts
 - **Typed error hierarchy** — `APIStatusError` → `BadRequestError`, `RateLimitError`, `InternalServerError`, etc.
 - **Logging** — `OPENCODE_LOG=debug` enables httpx debug logging
 - **`py.typed` marker** — PEP 561 compliance for type checkers
 - **`copy()`/`with_options()`** — immutable client cloning with overrides
+- **Failover-ready sessions** — `on_event` hook, normalized `SessionState` / `ExecutionFailure`, `Session.status()`; async permission callbacks for TUI
+- **MCP bridge** — `MCPToolBridge` exposes Python callables as standard MCP JSON-RPC tools; `dispatch()` is transport-independent, handlers may be async, `config_overrides` tunes the remote config; neutral naming, no app-specific API
+- **Offline mode** — `offline=True` blocks binary download and disables server self-update
 
 ### Known issues to fix
 
@@ -140,7 +145,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 
 2. **Deprecated 0.x aliases** (`v2_api_*`, `v2_session_*`) remain for downstream code; schedule their removal for a future major release.
 
-3. **Offline mode / MCP bridge / TUI permission callbacks** are tracked in the Daneel backlog (`docs/opencode-py-gaps.md` there), not in this repository.
+3. **Model catalog refresh** has no v2 config knob; `offline=True` only blocks the binary download and self-update. For air-gapped use, preinstall the binary and seed the catalog cache.
 
 ## Architecture
 
@@ -255,15 +260,15 @@ pytest tests/ -v
 python scripts/check-upstream.py
 
 # Live test (requires opencode in PATH or npm global install)
-python test_live.py
+python examples/live/test_live.py
 
 # Demo
-python demo.py
+python examples/demo.py
 
 # Interactive dialog
-python live.py          # sync
-python live_async.py    # async
-python live_streaming.py
+python examples/live/live.py          # sync
+python examples/live/live_async.py    # async
+python examples/live/live_streaming.py
 
 # Web UI (zero deps, opens browser)
 python web/server.py
@@ -357,10 +362,10 @@ opencode serve --help           # should work
 python -c "from opencode._binary import ensure_opencode; print(ensure_opencode())"
 
 # Run live test
-python test_live.py
+python examples/live/test_live.py
 
 # Run demo
-python demo.py
+python examples/demo.py
 
 # Try a simple interactive test
 python -c "

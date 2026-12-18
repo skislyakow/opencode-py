@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from opencode._async_client import AsyncOpendcodeClient
 from opencode._async_session import AsyncSession
+from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import SessionMessage
 from opencode._opencode import _extract_text, _resolve_model
 from opencode._response_models import AsyncStreamResult, OpencodeResponse
@@ -27,6 +28,8 @@ class AsyncOpendcode:
         client_timeout: float = 300.0,
         config: dict[str, Any] | None = None,
         opencode_binary: str | None = None,
+        offline: bool = False,
+        mcp_servers: dict[str, MCPToolBridge] | None = None,
     ):
         self._model = model
         self._hostname = hostname
@@ -36,6 +39,8 @@ class AsyncOpendcode:
         self._client_timeout = client_timeout
         self._config = config
         self._opencode_binary = opencode_binary
+        self._offline = offline
+        self._mcp_servers = mcp_servers or {}
 
         self._server: OpencodeServer | None = None
         self._client: AsyncOpendcodeClient | None = None
@@ -46,6 +51,7 @@ class AsyncOpendcode:
 
     async def __aenter__(self) -> AsyncOpendcode:
         self.start()
+        await self.register_mcp_servers()
         return self
 
     async def __aexit__(self, *args: Any) -> None:
@@ -58,12 +64,15 @@ class AsyncOpendcode:
     def start(self) -> None:
         if self._client is not None:
             return
+        for bridge in self._mcp_servers.values():
+            bridge.start()
         server = create_opencode_server(
             hostname=self._hostname,
             port=self._port,
             timeout=self._server_timeout,
             config=self._config,
             opencode_binary=self._opencode_binary,
+            offline=self._offline,
         )
         client = AsyncOpendcodeClient(
             base_url=server.url,
@@ -75,6 +84,16 @@ class AsyncOpendcode:
         self._server = server
         self._client = client
 
+    async def register_mcp_servers(self) -> None:
+        """Register in-process bridges with the running async server.
+
+        Called automatically by ``async with AsyncOpendcode(...)``. Call it
+        manually after :meth:`start` when not using the context manager.
+        """
+        assert self._client is not None
+        for name, bridge in self._mcp_servers.items():
+            await self._client.mcp_add(name, bridge.config())
+
     async def close(self) -> None:
         if self._client:
             await self._client.close()
@@ -82,6 +101,8 @@ class AsyncOpendcode:
         if self._server:
             self._server.close()
             self._server = None
+        for bridge in self._mcp_servers.values():
+            bridge.stop()
 
     @property
     def client(self) -> AsyncOpendcodeClient:
@@ -199,6 +220,7 @@ async def async_opencode(
     port: int | None = None,
     directory: str | None = None,
     config: dict[str, Any] | None = None,
+    offline: bool = False,
     collect: bool = False,
 ) -> str | OpencodeResponse:
     global _async_opencode_state
@@ -207,7 +229,13 @@ async def async_opencode(
     if not state:
         cfg = dict(config or {})
         resolved_agent = agent or ("build" if auto_tools else None)
-        ai = AsyncOpendcode(port=port, directory=directory, config=cfg or None, model=model)
+        ai = AsyncOpendcode(
+            port=port,
+            directory=directory,
+            config=cfg or None,
+            model=model,
+            offline=offline,
+        )
         ai.start()
         session = await ai.create_session(agent=resolved_agent)
         state["ai"] = ai

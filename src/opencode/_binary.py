@@ -76,15 +76,22 @@ def find_local(name: str = "opencode") -> str | None:
     return None
 
 
-def ensure_opencode(name: str = "opencode") -> str:
+def ensure_opencode(name: str = "opencode", *, allow_download: bool = True) -> str:
+    """Find a local binary; download it only when *allow_download* is true."""
     existing = find_in_path(name)
     if existing:
         return existing
     existing = find_local(name)
     if existing:
         return existing
-    path = download_opencode(name)
-    return path
+    if not allow_download:
+        from opencode._errors import BinaryNotFoundError
+
+        raise BinaryNotFoundError(
+            "opencode binary not found in PATH or ~/.opencode/bin; "
+            "offline mode refuses to download it — pass opencode_binary=..."
+        )
+    return download_opencode(name)
 
 
 def download_opencode(

@@ -70,7 +70,89 @@ with Opencode() as ai:
 разрешений отвечает `ToolExecutor` (`allow` → `once`, `deny` → `reject`,
 `ask` → callback подтверждения).
 
-Для проверки: `python test_live_v2.py` (нужен установленный opencode 2.x и рабочая модель).
+Для проверки: `python examples/live/test_live_v2.py` (нужен установленный opencode 2.x и рабочая модель).
+
+### Hook failover и статус сессии
+
+`Session.prompt()` / `ask()` (и их асинхронные версии) принимают `on_event` —
+колбэк, получающий каждое типизированное событие запроса. Это единая точка для
+реактивного failover (429/402, `session.execution.failed`) без ручного разбора SSE.
+Сессия также накапливает нормализованное состояние:
+
+```python
+from opencode import classify_failure
+
+def on_event(event):
+    if event.type == "session.execution.failed":
+        failure = classify_failure(event.properties.get("error"))
+        if failure.kind in ("rate_limit", "quota"):
+            failover_requested.set()
+
+session = ai.create_session()
+session.prompt("Привет", on_event=on_event)
+state = session.status()   # agent, model, cost, tokens, last_failure
+```
+
+`ExecutionFailure.kind`: `rate_limit`, `quota`, `auth`, `unavailable`, `unknown`.
+OpenCode не сообщает «остаток квоты», поэтому политика остаётся реактивной.
+
+### Подтверждения для TUI
+
+`ToolExecutor.confirm` может быть асинхронной функцией. `AsyncSession` ждёт её,
+поэтому Textual может показать модальное окно вместо блокирующего `input()`:
+
+```python
+from opencode import AsyncOpendcode, ToolExecutor
+
+async def confirm(action, request):
+    return await app.ask_permission(action, request)  # once/always/reject или bool
+
+async with AsyncOpendcode() as ai:
+    session = await ai.create_session()
+    await session.ask("Запусти тесты", tool_executor=ToolExecutor(confirm=confirm))
+```
+
+В синхронной `Session` используется `decide()`; асинхронный колбэк там вызовет
+понятную `TypeError`.
+
+### MCP-инструменты в том же процессе
+
+`MCPToolBridge` превращает Python-функции в MCP-инструменты без отдельного
+сервиса:
+
+```python
+from opencode import MCPToolBridge, Opencode
+
+bridge = MCPToolBridge("tools")
+
+@bridge.tool("notes.search", description="Поиск по заметкам")
+def search(query: str) -> str:
+    return f"результаты для {query}"
+
+with Opencode(mcp_servers={"tools": bridge}) as ai:
+    print(ai.client.mcp_list())
+    print(ai.ask("Найди в заметках 'встреча'"))
+```
+
+Протокол не привязан к транспорту: `bridge.dispatch(request)` обрабатывает
+JSON-RPC-запрос (или батч) без HTTP-сервера, поэтому тот же реестр можно встроить
+в FastAPI, aiohttp или любой другой стек. Обработчики инструментов могут быть
+асинхронными, а `config_overrides={"protocol": "auto", ...}` позволяет
+ настроить объявляемый конфиг. Встроенный loopback-сервер необязателен.
+Примеры: `examples/mcp_in_process.py` и `examples/live/mcp_bridge.py`.
+
+### Офлайн-режим
+
+`offline=True` запрещает скачивание бинарника (`BinaryNotFoundError`, если его
+нет) и принудительно ставит `config["update"] = "disable"`. Каталог моделей
+models.dev сервер всё же может обновить — для полностью изолированной среды
+устанавливайте бинарник заранее и подготавливайте кэш каталога.
+
+```python
+with Opencode(offline=True, opencode_binary="/usr/local/bin/opencode") as ai:
+    print(ai.ask("Привет"))
+```
+
 ## CLI
 
 После установки команда `opencode-py` доступна **общесистемно** из любой директории:
@@ -210,7 +292,7 @@ with Opencode() as ai:
 `StreamEvent.properties` содержит объект `data` события.
 
 Используйте `parse_typed_event()` для автоматической валидации. Полный пример
-в [`live_stream_events.py`](#интерактивный-диалог).
+в [`examples/live/live_stream_events.py`](#интерактивный-диалог).
 
 ### Диалоги
 
@@ -375,7 +457,7 @@ raw.response                 # httpx.Response (полный)
 ```
 
 Контекстный менеджер сбрасывается автоматически после одного вызова. Работает
-с любым методом клиента (sync и async). См. `live_raw.py` для полного примера.
+с любым методом клиента (sync и async). См. `examples/live/live_raw.py` для полного примера.
 
 ### Retry & обработка ошибок
 
@@ -452,13 +534,13 @@ python web/server.py
 ### Интерактивный диалог
 
 ```bash
-python live.py            # синхронный многошаговый диалог
-python live_async.py      # асинхронный многошаговый диалог
-python live_streaming.py  # стриминг диалог (переиспользование сессии)
-python live_raw.py        # демо with_raw_response (7 сценариев)
-python live_stream_events.py "Ваш запрос"  # инспекция SSE событий
-python demo.py            # краткий обзор v2 API
-python test_live.py       # живая проверка 36 эндпоинтов без LLM
+python examples/live/live.py            # синхронный многошаговый диалог
+python examples/live/live_async.py      # асинхронный многошаговый диалог
+python examples/live/live_streaming.py  # стриминг диалог (переиспользование сессии)
+python examples/live/live_raw.py        # демо with_raw_response (7 сценариев)
+python examples/live/live_stream_events.py "Ваш запрос"  # инспекция SSE событий
+python examples/demo.py            # краткий обзор v2 API
+python examples/live/test_live.py       # живая проверка 36 эндпоинтов без LLM
 ```
 
 Все скрипты чистят сервер при выходе через `atexit`.

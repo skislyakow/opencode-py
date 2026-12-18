@@ -71,8 +71,93 @@ helper. The 0.x names `v2_api_model_list()`, `v2_api_session_switch_model()`,
 requests are answered according to the `ToolExecutor` policy
 (`allow` → `once`, `deny` → `reject`, `ask` → confirm callback).
 
-Run `python test_live_v2.py` for a live smoke test against an installed v2
+Run `python examples/live/test_live_v2.py` for a live smoke test against an installed v2
 (requires a working model/provider configuration).
+
+### Failover hook and session status
+
+`Session.prompt()` / `ask()` (and their async versions) accept `on_event` — a
+callback receiving every typed event of the run. It is the single place to
+implement reactive failover (429/402, `session.execution.failed`) without
+parsing SSE yourself. The session also accumulates a normalized state:
+
+```python
+from opencode import Opencode, SessionState, ExecutionFailure, classify_failure
+
+def on_event(event):
+    if event.type == "session.execution.failed":
+        failure = classify_failure(event.properties.get("error"))
+        if failure.kind in ("rate_limit", "quota"):
+            failover_requested.set()
+
+session = ai.create_session()
+session.prompt("Hi", on_event=on_event)
+state: SessionState = session.status()
+print(state.agent, state.model, state.cost, state.last_failure)
+```
+
+`ExecutionFailure.kind` is one of `rate_limit`, `quota`, `auth`, `unavailable`,
+`unknown`. OpenCode does not expose a "remaining quota" number, so the policy
+stays reactive in the shell.
+
+### TUI-friendly permission callbacks
+
+`ToolExecutor.confirm` may be an async callable. `AsyncSession` awaits it, so a
+Textual app can show a modal dialog instead of blocking on `input()`:
+
+```python
+from opencode import AsyncOpendcode, ToolExecutor
+
+async def confirm(action, request):
+    return await app.ask_permission(action, request)  # "once"/"always"/"reject" or bool
+
+async with AsyncOpendcode() as ai:
+    session = await ai.create_session()
+    await session.ask("Run tests", tool_executor=ToolExecutor(confirm=confirm))
+```
+
+The sync `Session` still uses `decide()`; passing an async callback there raises
+a clear `TypeError`.
+
+### In-process MCP tools
+
+`MCPToolBridge` turns Python callables into MCP tools inside the same process —
+no separate MCP server:
+
+```python
+from opencode import MCPToolBridge, Opencode
+
+bridge = MCPToolBridge("tools")
+
+@bridge.tool("notes.search", description="Search notes")
+def search(query: str) -> str:
+    return f"results for {query}"
+
+with Opencode(mcp_servers={"tools": bridge}) as ai:
+    print(ai.client.mcp_list())
+    print(ai.ask("Search my notes for 'meeting'"))
+```
+
+The protocol is transport-independent: `bridge.dispatch(request)` handles a
+JSON-RPC request (or a batch) without any HTTP server, so the same registry can
+be embedded in FastAPI, aiohttp or another stack. Tool handlers may be `async`;
+`config_overrides={"protocol": "auto", ...}` adjusts the advertised config.
+The bundled loopback server is optional. See `examples/mcp_in_process.py` and
+`examples/live/mcp_bridge.py`.
+
+### Offline mode
+
+`offline=True` refuses to download the `opencode` binary (raising
+`BinaryNotFoundError` if none is installed) and forces `config["update"] =
+"disable"`. OpenCode may still refresh its model catalog from models.dev;
+for a strictly air-gapped setup, preinstall the binary and seed the catalog
+cache.
+
+```python
+with Opencode(offline=True, opencode_binary="/usr/local/bin/opencode") as ai:
+    print(ai.ask("Hello"))
+```
+
 ## CLI
 
 After installation, the `opencode-py` command is available **system-wide** from any directory:
@@ -218,7 +303,7 @@ Models exist for all ~100 v2 event types (generated from the server's
 `StreamEvent.properties` holds the event's `data` object.
 
 Use `parse_typed_event()` for automatic property validation. See
-[`live_stream_events.py`](#interactive-dialog) for a complete demo.
+[`examples/live/live_stream_events.py`](#interactive-dialog) for a complete demo.
 
 For TUI panels, `iter_tool_events()` reduces a mixed event log to just tool
 calls and their results (both `session.tool.*` and `session.next.tool.*`):
@@ -397,7 +482,7 @@ raw.response                 # httpx.Response (full)
 ```
 
 The context manager resets automatically after one call. Works with every
-client method (sync and async). See `live_raw.py` for a full demo.
+client method (sync and async). See `examples/live/live_raw.py` for a full demo.
 
 ### Retry & error handling
 
@@ -474,13 +559,13 @@ Built-in HTTP server + proxy to `opencode serve` — no extra dependencies.
 ### Interactive dialog
 
 ```bash
-python live.py            # sync multi-turn dialog
-python live_async.py      # async multi-turn dialog
-python live_streaming.py  # streaming dialog (reuse session)
-python live_raw.py        # with_raw_response demo (7 scenarios)
-python live_stream_events.py "Your prompt"  # typed SSE event inspection
-python demo.py            # quick tour of the v2 API
-python test_live.py       # live check of 36 non-LLM endpoints
+python examples/live/live.py            # sync multi-turn dialog
+python examples/live/live_async.py      # async multi-turn dialog
+python examples/live/live_streaming.py  # streaming dialog (reuse session)
+python examples/live/live_raw.py        # with_raw_response demo (7 scenarios)
+python examples/live/live_stream_events.py "Your prompt"  # typed SSE event inspection
+python examples/demo.py            # quick tour of the v2 API
+python examples/live/test_live.py       # live check of 36 non-LLM endpoints
 ```
 
 All scripts clean up the server on exit via `atexit`.

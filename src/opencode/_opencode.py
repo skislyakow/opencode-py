@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Any, cast
 
 from opencode._client import OpencodeClient, model_ref
+from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, StreamResult
 from opencode._server import OpencodeServer, create_opencode_server
@@ -35,6 +36,8 @@ class Opencode:
         client_timeout: float = 300.0,
         config: dict[str, Any] | None = None,
         opencode_binary: str | None = None,
+        offline: bool = False,
+        mcp_servers: dict[str, MCPToolBridge] | None = None,
     ):
         self._model = model
         self._hostname = hostname
@@ -44,6 +47,8 @@ class Opencode:
         self._client_timeout = client_timeout
         self._config = config
         self._opencode_binary = opencode_binary
+        self._offline = offline
+        self._mcp_servers = mcp_servers or {}
 
         self._server: OpencodeServer | None = None
         self._client: OpencodeClient | None = None
@@ -66,12 +71,15 @@ class Opencode:
     def start(self) -> None:
         if self._client is not None:
             return
+        for bridge in self._mcp_servers.values():
+            bridge.start()
         server = create_opencode_server(
             hostname=self._hostname,
             port=self._port,
             timeout=self._server_timeout,
             config=self._config,
             opencode_binary=self._opencode_binary,
+            offline=self._offline,
         )
         client = OpencodeClient(
             base_url=server.url,
@@ -80,6 +88,8 @@ class Opencode:
             username=server.username,
             timeout=self._client_timeout,
         )
+        for name, bridge in self._mcp_servers.items():
+            client.mcp_add(name, bridge.config())
         self._server = server
         self._client = client
 
@@ -90,6 +100,8 @@ class Opencode:
         if self._server:
             self._server.close()
             self._server = None
+        for bridge in self._mcp_servers.values():
+            bridge.stop()
 
     @property
     def client(self) -> OpencodeClient:
@@ -230,6 +242,7 @@ def opencode(
     port: int | None = None,
     directory: str | None = None,
     config: dict[str, Any] | None = None,
+    offline: bool = False,
     collect: bool = False,
 ) -> str | OpencodeResponse:
     global _opencode_state
@@ -238,7 +251,13 @@ def opencode(
     if not state:
         cfg = dict(config or {})
         resolved_agent = agent or ("build" if auto_tools else None)
-        ai = Opencode(port=port, directory=directory, config=cfg or None, model=model)
+        ai = Opencode(
+            port=port,
+            directory=directory,
+            config=cfg or None,
+            model=model,
+            offline=offline,
+        )
         ai.start()
         session = ai.create_session(agent=resolved_agent)
         state["ai"] = ai

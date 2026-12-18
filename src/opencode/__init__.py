@@ -22,6 +22,7 @@ from opencode._errors import (
     UnprocessableEntityError,
 )
 from opencode._logs import setup_logging
+from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import (
     AssistantMessage,
     AssistantMessageReasoning,
@@ -42,6 +43,11 @@ from opencode._response_models import (
 )
 from opencode._server import OpencodeServer, create_opencode_server
 from opencode._session import Session
+from opencode._session_state import (
+    ExecutionFailure,
+    SessionState,
+    classify_failure,
+)
 from opencode._stream_events import (
     EVENT_PROPS_REGISTRY,
     SessionExecutionFailedProps,
@@ -88,6 +94,7 @@ __all__ = [
     "InternalServerError",
     "NotFoundError",
     "ModelNotFoundError",
+    "MCPToolBridge",
     "Opencode",
     "OpencodeClient",
     "OpencodeError",
@@ -98,6 +105,9 @@ __all__ = [
     "RateLimitError",
     "ServerStartupTimeoutError",
     "Session",
+    "SessionState",
+    "ExecutionFailure",
+    "classify_failure",
     "EVENT_PROPS_REGISTRY",
     "PageResponse",
     "SessionExecutionFailedProps",

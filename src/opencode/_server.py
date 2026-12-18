@@ -50,15 +50,17 @@ def create_opencode_server(
     config: dict[str, Any] | None = None,
     opencode_binary: str | None = None,
     password: str | None = None,
+    offline: bool = False,
 ) -> OpencodeServer:
     """Start ``opencode serve`` and wait until it is listening.
 
     The v2 server requires HTTP Basic auth (user ``opencode``) on ``/api/*``.
     A random password is generated unless ``password`` is given; it is passed
     to the server via ``OPENCODE_SERVER_PASSWORD`` and exposed as
-    :attr:`OpencodeServer.password`.
+    :attr:`OpencodeServer.password`. With ``offline=True`` no binary is
+    downloaded and ``config["update"]`` is forced to ``"disable"``.
     """
-    binary = opencode_binary or ensure_opencode()
+    binary = opencode_binary or ensure_opencode(allow_download=not offline)
     port = port if port is not None else _find_free_port(hostname)
     password = password or secrets.token_urlsafe(32)
 
@@ -66,6 +68,8 @@ def create_opencode_server(
     env = os.environ.copy()
     env.pop("OPENCODE_PASSWORD", None)
     env["OPENCODE_SERVER_PASSWORD"] = password
+    if offline:
+        config = {**(config or {}), "update": "disable"}
     if config:
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
 

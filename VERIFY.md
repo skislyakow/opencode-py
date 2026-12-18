@@ -22,7 +22,7 @@ mypy src/
 ## 3. Демо
 
 ```bash
-python demo.py
+python examples/demo.py
 ```
 
 Должен пройти все 12 шагов без ошибок, завершиться "SDK is working correctly!".
@@ -30,7 +30,7 @@ python demo.py
 ## 4. Живой тест
 
 ```bash
-python test_live.py
+python examples/live/test_live.py
 ```
 
 Запускает `opencode serve`, проходит 38 endpoint-чеков.
@@ -38,7 +38,7 @@ python test_live.py
 ## 5. Интерактивный режим
 
 ```bash
-python live.py
+python examples/live/live.py
 ```
 
 Проверить multi-turn (Ctrl+C для выхода).
@@ -46,7 +46,7 @@ python live.py
 ## 6. Streaming
 
 ```bash
-python live_streaming.py
+python examples/live/live_streaming.py
 ```
 
 ## 7. Web UI
@@ -60,7 +60,7 @@ python web/server.py
 ## 8. Async
 
 ```bash
-python live_async.py
+python examples/live/live_async.py
 ```
 
 ## 9. Проверка upstream

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import time
 from typing import Any, cast
 
@@ -10,12 +11,13 @@ from opencode._models import SessionMessage
 from opencode._opencode import _extract_text
 from opencode._response_models import OpencodeResponse, PageResponse, SessionResponse
 from opencode._session import (
+    EventHook,
     _build_reply,
     _check_format,
-    _permission_reply,
     _PromptWatch,
     _user_message,
 )
+from opencode._session_state import SessionState, state_from_info, update_state
 from opencode._tools import ToolExecutor
 
 
@@ -23,6 +25,7 @@ class AsyncSession:
     def __init__(self, client: AsyncOpendcodeClient, session_id: str):
         self._client = client
         self.id = session_id
+        self._state = SessionState(session_id=session_id)
 
     async def prompt(
         self,
@@ -38,8 +41,9 @@ class AsyncSession:
         collect: bool = False,
         tool_executor: ToolExecutor | None = None,
         quiet: bool = True,
+        on_event: EventHook | None = None,
     ) -> OpencodeResponse | SessionMessage:
-        """Async version of :meth:`Session.prompt`."""
+        """Async version of :meth:`Session.prompt`; *on_event* may be async."""
         _check_format(format)
         if model is not None:
             await self._client.session_switch_model(self.id, model)
@@ -58,8 +62,19 @@ class AsyncSession:
             watch = _PromptWatch(self.id, sent.id or "", collect=collect, quiet=quiet)
             async for line in stream.aiter_lines():
                 event = watch.feed(line)
-                decision = _permission_reply(event, tool_executor)
-                if event is not None and decision is not None:
+                if event is not None:
+                    update_state(self._state, event)
+                    if on_event is not None:
+                        result = on_event(event)
+                        if inspect.isawaitable(result):
+                            await result
+                decision: str | None = None
+                if event is not None and event.type == "permission.asked":
+                    if tool_executor is not None:
+                        decision = await tool_executor.adecide(event.properties)
+                    else:
+                        decision = "reject"
+                if decision is not None and event is not None:
                     await self._client.session_permission_reply(
                         self.id, event.properties["id"], decision
                     )
@@ -91,6 +106,7 @@ class AsyncSession:
         quiet: bool = False,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        on_event: EventHook | None = None,
     ) -> OpencodeResponse | SessionMessage:
         """Async version of :meth:`Session.ask`."""
         return await self.prompt(
@@ -102,7 +118,20 @@ class AsyncSession:
             collect=collect,
             tool_executor=tool_executor or ToolExecutor(),
             quiet=quiet,
+            on_event=on_event,
         )
+
+    async def status(self) -> SessionState:
+        """Async version of :meth:`Session.status`."""
+        state = state_from_info(await self._client.session_get(self.id))
+        state.agent = state.agent or self._state.agent
+        state.model = state.model or self._state.model
+        state.provider = state.provider or self._state.provider
+        state.cost = self._state.cost or state.cost
+        state.tokens = self._state.tokens or state.tokens
+        state.last_failure = self._state.last_failure
+        self._state = state
+        return state
 
     async def use_model(self, model: str | dict[str, str]) -> dict[str, str]:
         """Async version of :meth:`Session.use_model`."""

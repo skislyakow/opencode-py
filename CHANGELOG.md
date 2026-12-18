@@ -1,6 +1,16 @@
 # Changelog
 
-## 1.0.0 (unreleased) — opencode v2 API (breaking)
+## 1.1.0 (unreleased)
+
+- feat(session): `on_event` hook on `Session.prompt()/ask()` and async versions — one place for reactive failover on 429/402 and `session.execution.failed`
+- feat(session): `Session.status()` / `AsyncSession.status()` return a normalized `SessionState` (agent, model, provider, cost, tokens, `last_failure`); `ExecutionFailure.kind` classifies `rate_limit`/`quota`/`auth`/`unavailable`/`unknown`
+- feat(tools): `ToolExecutor.confirm` may be async; `AsyncSession` awaits it (`adecide()`), enabling Textual permission dialogs instead of console `input()`
+- feat(mcp): `MCPToolBridge` exposes Python callables as standard MCP tools in the same process; `dispatch()` is transport-independent, handlers may be async, `config_overrides` tunes the remote config; neutral server/tool naming, no app-specific API; `Opencode(mcp_servers=...)` / `AsyncOpendcode(mcp_servers=...)` manage its lifecycle
+- feat(offline): `offline=True` refuses to download the binary and forces `config["update"] = "disable"`; `ensure_opencode(allow_download=False)` added
+- chore(repo): move all live/demo scripts from the repository root into `examples/` and `examples/live/`; update documentation links
+- test: 91 unit tests (state/failover hook, async permissions, transport-independent MCP bridge, offline mode)
+
+## 1.0.0 (2026-12-18) — opencode v2 API (breaking)
 
 opencode v2 (tested with v2.3.2) removed the v1 HTTP API: every endpoint now
 lives under `/api/*` behind HTTP Basic auth, so v1 calls such as

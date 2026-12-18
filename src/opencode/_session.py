@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from contextlib import closing
 from typing import Any, cast
 
@@ -9,10 +10,14 @@ from opencode._errors import APITimeoutError, OpencodeError
 from opencode._logs import logger
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, PageResponse, SessionResponse
+from opencode._session_state import SessionState, state_from_info, update_state
 from opencode._stream_events import StreamEvent, parse_stream_event
 from opencode._tools import ToolExecutor
 
 _FINISHED_EVENTS = {"session.execution.succeeded", "session.execution.interrupted"}
+
+EventHook = Callable[[StreamEvent], Any]
+"""Callback receiving every typed event of a prompt (may be used for failover)."""
 
 
 def _check_format(format: dict[str, Any] | None) -> None:
@@ -101,6 +106,7 @@ class Session:
     def __init__(self, client: OpencodeClient, session_id: str):
         self._client = client
         self.id = session_id
+        self._state = SessionState(session_id=session_id)
 
     def prompt(
         self,
@@ -116,6 +122,7 @@ class Session:
         collect: bool = False,
         tool_executor: ToolExecutor | None = None,
         quiet: bool = True,
+        on_event: EventHook | None = None,
     ) -> OpencodeResponse | SessionMessage:
         """Send a prompt and (by default) wait for the assistant's reply.
 
@@ -141,6 +148,10 @@ class Session:
             watch = _PromptWatch(self.id, sent.id or "", collect=collect, quiet=quiet)
             for line in stream.iter_lines():
                 event = watch.feed(line)
+                if event is not None:
+                    update_state(self._state, event)
+                    if on_event is not None:
+                        on_event(event)
                 decision = _permission_reply(event, tool_executor)
                 if event is not None and decision is not None:
                     self._client.session_permission_reply(self.id, event.properties["id"], decision)
@@ -172,6 +183,7 @@ class Session:
         quiet: bool = False,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        on_event: EventHook | None = None,
     ) -> OpencodeResponse | SessionMessage:
         """Like :meth:`prompt`, answering permission requests with ``tool_executor``
         (default :class:`ToolExecutor`, which asks on the console before shell commands)."""
@@ -184,7 +196,23 @@ class Session:
             collect=collect,
             tool_executor=tool_executor or ToolExecutor(),
             quiet=quiet,
+            on_event=on_event,
         )
+
+    def status(self) -> SessionState:
+        """Current agent/model/usage/failure as a single typed object.
+
+        Event-derived fields are merged with the server's persisted session info.
+        """
+        state = state_from_info(self._client.session_get(self.id))
+        state.agent = state.agent or self._state.agent
+        state.model = state.model or self._state.model
+        state.provider = state.provider or self._state.provider
+        state.cost = self._state.cost or state.cost
+        state.tokens = self._state.tokens or state.tokens
+        state.last_failure = self._state.last_failure
+        self._state = state
+        return state
 
     def use_model(self, model: str | dict[str, str]) -> dict[str, str]:
         """Switch this session's model without losing its history (0.x API)."""
