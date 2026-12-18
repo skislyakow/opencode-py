@@ -96,6 +96,10 @@ state = session.status()   # agent, model, cost, tokens, last_failure
 `ExecutionFailure.kind`: `rate_limit`, `quota`, `auth`, `unavailable`, `unknown`.
 OpenCode не сообщает «остаток квоты», поэтому политика остаётся реактивной.
 
+Те же аргументы `on_event` и `tool_executor` доступны в `Opencode.ask()`,
+`ask_stream()`, `opencode()` и их асинхронных аналогах; `mcp_servers=` также
+работает в convenience-функциях.
+
 ### Подтверждения для TUI
 
 `ToolExecutor.confirm` может быть асинхронной функцией. `AsyncSession` ждёт её,

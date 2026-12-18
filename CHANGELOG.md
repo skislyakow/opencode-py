@@ -8,7 +8,8 @@
 - feat(mcp): `MCPToolBridge` exposes Python callables as standard MCP tools in the same process; `dispatch()` is transport-independent, handlers may be async, `config_overrides` tunes the remote config; neutral server/tool naming, no app-specific API; `Opencode(mcp_servers=...)` / `AsyncOpendcode(mcp_servers=...)` manage its lifecycle
 - feat(offline): `offline=True` refuses to download the binary and forces `config["update"] = "disable"`; `ensure_opencode(allow_download=False)` added
 - chore(repo): move all live/demo scripts from the repository root into `examples/` and `examples/live/`; update documentation links
-- test: 91 unit tests (state/failover hook, async permissions, transport-independent MCP bridge, offline mode)
+- feat(api): `on_event`, `tool_executor` and `mcp_servers` are available on high-level `Opencode.ask()`/`ask_stream()`/`opencode()` and their async counterparts, not only on `Session`
+- test: 94 unit tests (state/failover hook, async permissions, transport-independent MCP bridge, offline mode, high-level pass-through)
 
 ## 1.0.0 (2026-12-18) — opencode v2 API (breaking)
 

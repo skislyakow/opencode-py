@@ -9,7 +9,8 @@ from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, StreamResult
 from opencode._server import OpencodeServer, create_opencode_server
-from opencode._session import Session, _permission_reply, _PromptWatch
+from opencode._session import EventHook, Session, _permission_reply, _PromptWatch
+from opencode._tools import ToolExecutor
 
 _opencode_state: dict[str, Any] = {}
 
@@ -140,14 +141,22 @@ class Opencode:
         wait: bool = True,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        on_event: EventHook | None = None,
+        tool_executor: ToolExecutor | None = None,
     ) -> str | OpencodeResponse:
         if model is not None:
             session = self.create_session(agent=agent, model=model)
         else:
             session = self.create_session(agent=agent)
-        if auto_tools:
+        if auto_tools or tool_executor is not None:
             msg = session.ask(
-                prompt, files=files, format=format, poll_timeout=poll_timeout, collect=collect
+                prompt,
+                files=files,
+                format=format,
+                poll_timeout=poll_timeout,
+                collect=collect,
+                on_event=on_event,
+                tool_executor=tool_executor or ToolExecutor(),
             )
         else:
             msg = session.prompt(
@@ -157,6 +166,7 @@ class Opencode:
                 format=format,
                 poll_timeout=poll_timeout,
                 collect=collect,
+                on_event=on_event,
             )
         if collect:
             assert isinstance(msg, OpencodeResponse)
@@ -171,6 +181,7 @@ class Opencode:
         session: Session | None = None,
         model: str | dict[str, str] | None = None,
         collect: bool = False,
+        on_event: EventHook | None = None,
     ) -> Iterator[str]:
         """Yield assistant text deltas (``session.text.delta``) as they arrive.
 
@@ -198,6 +209,8 @@ class Opencode:
                     event = watch.feed(line)
                     if event is None:
                         continue
+                    if on_event is not None:
+                        on_event(event)
                     if collect:
                         yield ("event", event)
                     decision = _permission_reply(event, None)
@@ -243,6 +256,9 @@ def opencode(
     directory: str | None = None,
     config: dict[str, Any] | None = None,
     offline: bool = False,
+    on_event: EventHook | None = None,
+    tool_executor: ToolExecutor | None = None,
+    mcp_servers: dict[str, MCPToolBridge] | None = None,
     collect: bool = False,
 ) -> str | OpencodeResponse:
     global _opencode_state
@@ -257,6 +273,7 @@ def opencode(
             config=cfg or None,
             model=model,
             offline=offline,
+            mcp_servers=mcp_servers,
         )
         ai.start()
         session = ai.create_session(agent=resolved_agent)
@@ -276,10 +293,16 @@ def opencode(
             if new_cfg != state.get("config", {}):
                 warnings.warn("Ignoring new config — using existing session")
 
-    if auto_tools:
-        msg = session.ask(prompt, format=format, collect=collect)
+    if auto_tools or tool_executor is not None:
+        msg = session.ask(
+            prompt,
+            format=format,
+            collect=collect,
+            on_event=on_event,
+            tool_executor=tool_executor or ToolExecutor(),
+        )
     else:
-        msg = session.prompt(prompt, format=format, collect=collect)
+        msg = session.prompt(prompt, format=format, collect=collect, on_event=on_event)
     if collect:
         assert isinstance(msg, OpencodeResponse)
         if not keep:

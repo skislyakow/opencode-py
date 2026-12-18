@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import warnings
 from collections.abc import AsyncIterator
 from typing import Any, cast
@@ -11,7 +12,8 @@ from opencode._models import SessionMessage
 from opencode._opencode import _extract_text, _resolve_model
 from opencode._response_models import AsyncStreamResult, OpencodeResponse
 from opencode._server import OpencodeServer, create_opencode_server
-from opencode._session import _permission_reply, _PromptWatch
+from opencode._session import EventHook, _permission_reply, _PromptWatch
+from opencode._tools import ToolExecutor
 
 _async_opencode_state: dict[str, Any] = {}
 
@@ -136,15 +138,23 @@ class AsyncOpendcode:
         wait: bool = True,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        on_event: EventHook | None = None,
+        tool_executor: ToolExecutor | None = None,
     ) -> str | OpencodeResponse:
         session = (
             await self.create_session(agent=agent, model=model)
             if model is not None
             else await self.create_session(agent=agent)
         )
-        if auto_tools:
+        if auto_tools or tool_executor is not None:
             msg = await session.ask(
-                prompt, files=files, format=format, poll_timeout=poll_timeout, collect=collect
+                prompt,
+                files=files,
+                format=format,
+                poll_timeout=poll_timeout,
+                collect=collect,
+                on_event=on_event,
+                tool_executor=tool_executor or ToolExecutor(),
             )
         else:
             msg = await session.prompt(
@@ -154,6 +164,7 @@ class AsyncOpendcode:
                 format=format,
                 poll_timeout=poll_timeout,
                 collect=collect,
+                on_event=on_event,
             )
         if collect:
             assert isinstance(msg, OpencodeResponse)
@@ -168,6 +179,7 @@ class AsyncOpendcode:
         session: AsyncSession | None = None,
         model: str | dict[str, str] | None = None,
         collect: bool = False,
+        on_event: EventHook | None = None,
     ) -> AsyncIterator[str]:
         """Async version of :meth:`Opencode.ask_stream` (``session`` is required)."""
         if session is None:
@@ -187,6 +199,10 @@ class AsyncOpendcode:
                     event = watch.feed(line)
                     if event is None:
                         continue
+                    if on_event is not None:
+                        result = on_event(event)
+                        if inspect.isawaitable(result):
+                            await result
                     if collect:
                         yield ("event", event)
                     decision = _permission_reply(event, None)
@@ -221,6 +237,9 @@ async def async_opencode(
     directory: str | None = None,
     config: dict[str, Any] | None = None,
     offline: bool = False,
+    on_event: EventHook | None = None,
+    tool_executor: ToolExecutor | None = None,
+    mcp_servers: dict[str, MCPToolBridge] | None = None,
     collect: bool = False,
 ) -> str | OpencodeResponse:
     global _async_opencode_state
@@ -235,8 +254,10 @@ async def async_opencode(
             config=cfg or None,
             model=model,
             offline=offline,
+            mcp_servers=mcp_servers,
         )
         ai.start()
+        await ai.register_mcp_servers()
         session = await ai.create_session(agent=resolved_agent)
         state["ai"] = ai
         state["session"] = session
@@ -253,10 +274,16 @@ async def async_opencode(
             if new_cfg != state.get("config", {}):
                 warnings.warn("Ignoring new config - using existing session")
 
-    if auto_tools:
-        msg = await session.ask(prompt, format=format, collect=collect)
+    if auto_tools or tool_executor is not None:
+        msg = await session.ask(
+            prompt,
+            format=format,
+            collect=collect,
+            on_event=on_event,
+            tool_executor=tool_executor or ToolExecutor(),
+        )
     else:
-        msg = await session.prompt(prompt, format=format, collect=collect)
+        msg = await session.prompt(prompt, format=format, collect=collect, on_event=on_event)
     if collect:
         assert isinstance(msg, OpencodeResponse)
         if not keep:

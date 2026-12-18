@@ -100,6 +100,10 @@ print(state.agent, state.model, state.cost, state.last_failure)
 `unknown`. OpenCode does not expose a "remaining quota" number, so the policy
 stays reactive in the shell.
 
+The same `on_event` and `tool_executor` arguments are available on
+`Opencode.ask()`, `ask_stream()`, `opencode()` and all async counterparts;
+`mcp_servers=` also works with the convenience functions.
+
 ### TUI-friendly permission callbacks
 
 `ToolExecutor.confirm` may be an async callable. `AsyncSession` awaits it, so a

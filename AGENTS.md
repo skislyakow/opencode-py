@@ -126,7 +126,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 91 unit tests passing (sync + async); live smoke: `python examples/live/test_live_v2.py`
+- 94 unit tests passing (sync + async); live smoke: `python examples/live/test_live_v2.py`
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
 - **Pydantic response models** — `ServerInfoResponse`, `SessionResponse`, `PageResponse`, `ModelV2Info`, `ProviderV2Info` and more
@@ -135,7 +135,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - **Logging** — `OPENCODE_LOG=debug` enables httpx debug logging
 - **`py.typed` marker** — PEP 561 compliance for type checkers
 - **`copy()`/`with_options()`** — immutable client cloning with overrides
-- **Failover-ready sessions** — `on_event` hook, normalized `SessionState` / `ExecutionFailure`, `Session.status()`; async permission callbacks for TUI
+- **Failover-ready sessions** — `on_event` hook, normalized `SessionState` / `ExecutionFailure`, `Session.status()`; async permission callbacks; `on_event`/`tool_executor`/`mcp_servers` also available on high-level `ask`/`ask_stream`/`opencode()` APIs
 - **MCP bridge** — `MCPToolBridge` exposes Python callables as standard MCP JSON-RPC tools; `dispatch()` is transport-independent, handlers may be async, `config_overrides` tunes the remote config; neutral naming, no app-specific API
 - **Offline mode** — `offline=True` blocks binary download and disables server self-update
 
