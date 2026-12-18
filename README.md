@@ -556,9 +556,7 @@ python web/server.py
 # → open http://127.0.0.1:3000
 ```
 
-Built-in HTTP server + proxy to `opencode serve` — no extra dependencies.
-
-> **Note**: the web UI has not been ported to the opencode v2 API yet.
+Built-in HTTP server + proxy to `opencode serve` — no extra dependencies. The UI uses the v2 `/api/*` endpoints: the proxy injects Basic Auth and streams `/api/event` (SSE) so replies appear as they are generated. Server-side tools are auto-approved; set the model in the header field or via `?model=provider/model` (defaults to `opencode/big-pickle`).
 
 ### Interactive dialog
 

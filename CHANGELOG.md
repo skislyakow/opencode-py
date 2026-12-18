@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.1 (unreleased)
+
+- fix(web): port the Web UI to the v2 API — `/api/*` endpoints, Basic Auth injection in the proxy, streaming SSE responses and a threaded proxy so prompts work while `/api/event` is open; server-side tools are auto-approved, model is selectable via the header field or `?model=`
+- test: 97 unit tests (state/failover hook, async permissions, transport-independent MCP bridge, offline mode, high-level pass-through, Web UI proxy)
+
+## 1.1.0 (2026-12-18)
 
 - feat(session): `on_event` hook on `Session.prompt()/ask()` and async versions — one place for reactive failover on 429/402 and `session.execution.failed`
 - feat(session): `Session.status()` / `AsyncSession.status()` return a normalized `SessionState` (agent, model, provider, cost, tokens, `last_failure`); `ExecutionFailure.kind` classifies `rate_limit`/`quota`/`auth`/`unavailable`/`unknown`

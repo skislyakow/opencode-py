@@ -5,16 +5,19 @@
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: system-ui, sans-serif; background: #111; color: #eee; height: 100vh; display: flex; flex-direction: column; }
-header { background: #1a1a2e; padding: 12px 20px; border-bottom: 1px solid #333; display: flex; align-items: center; gap: 12px; }
+header { background: #1a1a2e; padding: 12px 20px; border-bottom: 1px solid #333; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 header h1 { font-size: 18px; color: #7c3aed; }
 #status { font-size: 12px; padding: 4px 10px; border-radius: 4px; background: #222; }
 #status.online { color: #22c55e; }
 #status.offline { color: #ef4444; }
 #status.waiting { color: #f59e0b; }
+#model { margin-left: auto; padding: 5px 9px; border: 1px solid #333; border-radius: 5px; background: #222; color: #eee; font-size: 12px; font-family: monospace; width: 220px; outline: none; }
+#model:focus { border-color: #7c3aed; }
+#tools { font-size: 11px; color: #86efac; opacity: .8; }
 #chat { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
-.msg { max-width: 85%; padding: 10px 14px; border-radius: 8px; line-height: 1.5; font-size: 14px; white-space: pre-wrap; }
+.msg { max-width: 85%; padding: 10px 14px; border-radius: 8px; line-height: 1.5; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
 .msg.user { background: #1e3a5f; align-self: flex-end; }
-.msg.assistant { background: #1a1a2e; align-self: flex-start; border: 1px solid #333; }
+.msg.assistant { background: #1a1a2e; align-self: flex-start; border: 1px solid #333; min-width: 90px; }
 .msg.tool { background: #1a2e1a; align-self: flex-start; border: 1px solid #2a4a2a; font-size: 12px; font-family: monospace; color: #86efac; }
 .msg.reasoning { background: #2e1a1a; align-self: flex-start; border: 1px solid #4a2a2a; font-size: 12px; font-style: italic; color: #fca5a5; }
 .msg .label { font-size: 10px; text-transform: uppercase; opacity: .5; margin-bottom: 4px; }
@@ -25,13 +28,15 @@ header h1 { font-size: 18px; color: #7c3aed; }
 #send { padding: 10px 20px; border: none; border-radius: 6px; background: #7c3aed; color: #fff; font-size: 14px; cursor: pointer; }
 #send:hover { background: #6d28d9; }
 #send:disabled { opacity: .5; cursor: default; }
-.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid #7c3aed; border-top-color: transparent; border-radius: 50%; animation: spin .6s linear infinite; }
+.spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #7c3aed; border-top-color: transparent; border-radius: 50%; animation: spin .6s linear infinite; vertical-align: middle; }
 @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 
 <header>
   <h1>Opencode</h1>
   <span id="status" class="offline">offline</span>
+  <span id="tools">tools: auto-approve</span>
+  <input id="model" type="text" spellcheck="false" title="provider/model">
 </header>
 
 <div id="chat"></div>
@@ -46,138 +51,207 @@ const STATUS = document.getElementById('status');
 const CHAT = document.getElementById('chat');
 const INPUT = document.getElementById('input');
 const SEND = document.getElementById('send');
+const MODEL = document.getElementById('model');
 
 let sessionId = null;
-let loading = false;
+let version = '?';
+let events = null;
+let active = null;
+const replied = new Set();
+const toolEls = new Map();
+
+MODEL.value = new URLSearchParams(location.search).get('model') || 'opencode/big-pickle';
 
 function setStatus(text, cls) {
   STATUS.textContent = text;
   STATUS.className = cls;
 }
 
-function addMessage(role, text, extra) {
+function scrollDown() { CHAT.scrollTop = CHAT.scrollHeight; }
+
+function addMessage(role, text) {
   const el = document.createElement('div');
   el.className = 'msg ' + role;
-  if (extra) Object.assign(el, extra);
   if (role === 'tool') {
-    el.innerHTML = '<div class="label">🛠 Tool: <span class="tool-name">' + escapeHtml(extra?.toolName || '') + '</span></div>' + escapeHtml(text);
+    el.innerHTML = '<div class="label">🛠 Tool: <span class="tool-name"></span><span class="tool-status"></span></div><span class="body"></span>';
+    el.querySelector('.tool-name').textContent = text.name || '?';
+    el.querySelector('.body').textContent = text.body || '';
   } else if (role === 'reasoning') {
-    el.innerHTML = '<div class="label">💭 Reasoning</div>' + escapeHtml(text);
+    el.innerHTML = '<div class="label">💭 Reasoning</div><span class="body"></span>';
+    el.querySelector('.body').textContent = text;
   } else {
     el.textContent = text;
   }
   CHAT.appendChild(el);
-  CHAT.scrollTop = CHAT.scrollHeight;
+  scrollDown();
+  return el;
 }
 
-function escapeHtml(s) {
-  const d = document.createElement('div');
-  d.textContent = s;
-  return d.innerHTML;
+// v2 responses are wrapped as {"data": ..., "location": {...}}.
+function unwrap(json) {
+  if (json && typeof json === 'object' && 'data' in json &&
+      Object.keys(json).every(k => k === 'data' || k === 'location')) {
+    return json.data;
+  }
+  return json;
 }
 
 async function api(method, path, body) {
-  const opts = { method };
-  if (body) {
-    opts.headers = { 'Content-Type': 'application/json' };
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
   const r = await fetch(path, opts);
   if (!r.ok) {
     const err = await r.text();
-    throw new Error(r.status + ' ' + err.slice(0, 200));
+    throw new Error(r.status + ' ' + err.slice(0, 300));
   }
+  if (r.status === 204) return null;
   const ct = r.headers.get('content-type') || '';
-  if (ct.includes('json')) return r.json();
-  return r.text();
+  return ct.includes('json') ? unwrap(await r.json()) : r.text();
+}
+
+function modelRef(value) {
+  const v = (value || '').trim();
+  const i = v.indexOf('/');
+  if (i < 1 || i === v.length - 1) return null;
+  return { providerID: v.slice(0, i), id: v.slice(i + 1) };
+}
+
+function sessionPath(suffix = '') {
+  return '/api/session/' + encodeURIComponent(sessionId) + suffix;
+}
+
+function setBusy(busy) {
+  SEND.disabled = busy;
+  INPUT.disabled = busy;
+  if (!busy) INPUT.focus();
+}
+
+function updateTool(id, body, status) {
+  const el = toolEls.get(id);
+  if (!el) return;
+  if (body !== undefined) el.querySelector('.body').textContent = body;
+  if (status) el.querySelector('.tool-status').textContent = ' ' + status;
+}
+
+function finish(text) {
+  if (!active) return;
+  clearTimeout(active.timer);
+  active.spinner.remove();
+  if (text) {
+    active.el.textContent = (active.el.textContent || '') + '\n' + text;
+  } else if (!active.el.textContent) {
+    active.el.textContent = '(no text response)';
+  }
+  active = null;
+  toolEls.clear();
+  setBusy(false);
+  scrollDown();
+}
+
+function handleEvent(raw) {
+  let ev;
+  try { ev = JSON.parse(raw); } catch { return; }
+  const type = ev.type || '';
+  const p = ev.data || {};
+
+  // Tools run on the server; answer permission requests so agentic calls work.
+  if (type === 'permission.asked') {
+    if (p.sessionID === sessionId && p.id && !replied.has(p.id)) {
+      replied.add(p.id);
+      api('POST', sessionPath('/permission/' + encodeURIComponent(p.id) + '/reply'),
+          { decision: 'once' }).catch(e => addMessage('assistant', 'Permission error: ' + e.message));
+    }
+    return;
+  }
+  if (!active || p.sessionID !== sessionId) return;
+
+  if (type === 'session.text.delta') {
+    if (p.delta) { active.el.textContent += p.delta; scrollDown(); }
+  } else if (type === 'session.text.ended') {
+    if (!active.el.textContent && p.text) active.el.textContent = p.text;
+  } else if (type === 'session.reasoning.delta') {
+    if (!p.delta) return;
+    if (!active.reasoning) {
+      active.reasoning = addMessage('reasoning', p.delta);
+    } else {
+      active.reasoning.querySelector('.body').textContent += p.delta;
+    }
+    scrollDown();
+  } else if (type === 'session.tool.input.started') {
+    toolEls.set(p.id, addMessage('tool', { name: p.name, body: '' }));
+  } else if (type === 'session.tool.called') {
+    if (!toolEls.has(p.id)) toolEls.set(p.id, addMessage('tool', { name: p.name || '?', body: '' }));
+    updateTool(p.id, JSON.stringify(p.input || {}, null, 2));
+  } else if (type === 'session.tool.input.ended') {
+    updateTool(p.id, p.text || '');
+  } else if (type === 'session.tool.success') {
+    updateTool(p.id, undefined, '✓');
+  } else if (type === 'session.tool.failed') {
+    updateTool(p.id, p.error?.message || 'failed', '✗');
+  } else if (type === 'session.execution.failed') {
+    const err = p.error || {};
+    finish('Error: ' + (err.message || err.name || JSON.stringify(err)));
+  } else if (type === 'session.execution.succeeded' || type === 'session.execution.interrupted') {
+    finish(type.endsWith('interrupted') ? '(interrupted)' : '');
+  }
+}
+
+function openEvents() {
+  events = new EventSource('/api/event');
+  events.onmessage = e => handleEvent(e.data);
+  events.onopen = () => setStatus('online (' + version + ')', 'online');
+  events.onerror = () => setStatus('events reconnecting...', 'waiting');
 }
 
 async function init() {
   setStatus('connecting...', 'waiting');
   try {
-    const health = await api('GET', '/global/health');
-    setStatus('online (' + (health.version || '?') + ')', 'online');
-    return true;
+    const info = await api('GET', '/api/info');
+    version = info?.version || '?';
+    setStatus('online (' + version + ')', 'online');
+    INPUT.disabled = false;
+    SEND.disabled = false;
+    INPUT.focus();
+    openEvents();
   } catch (e) {
-    setStatus('offline', 'offline');
-    return false;
+    setStatus('offline: ' + e.message, 'offline');
   }
 }
 
-async function createSession() {
-  const s = await api('POST', '/session', { agent: 'build' });
-  sessionId = s.id;
-  INPUT.disabled = false;
-  SEND.disabled = false;
-  INPUT.focus();
+async function ensureSession() {
+  if (sessionId) return;
+  const s = await api('POST', '/api/session', {
+    agent: 'build',
+    model: modelRef(MODEL.value),
+  });
+  sessionId = s?.id;
+  if (!sessionId) throw new Error('server did not return a session id');
   addMessage('assistant', 'Session started. How can I help you?');
 }
 
 async function sendMessage(text) {
-  if (loading || !sessionId) return;
-  loading = true;
-  SEND.disabled = true;
-  INPUT.disabled = true;
+  if (active || !version) return;
+  setBusy(true);
   addMessage('user', text);
 
-  let body = { parts: [{ type: 'text', text }], model: { providerID: 'opencode', modelID: 'big-pickle' } };
+  const el = addMessage('assistant', '');
+  const spinner = document.createElement('span');
+  spinner.className = 'spinner';
+  el.appendChild(spinner);
 
-  let autoConfirm = true;
-  let done = false;
-  let rounds = 0;
+  active = { el, spinner, timer: null };
+  active.timer = setTimeout(() => finish('(timeout)'), 300000);
 
-  while (!done && rounds < 25) {
-    rounds++;
-    try {
-      const result = await api('POST', '/session/' + sessionId + '/message', body);
-      const parts = result.parts || [];
-
-      const toolUses = parts.filter(p => p.type === 'tool-use');
-      if (toolUses.length > 0) {
-        for (const tu of toolUses) {
-          const toolName = tu.tool?.name || '?';
-          const toolInput = tu.tool?.input || {};
-          addMessage('tool', JSON.stringify(toolInput, null, 2), { toolName });
-        }
-        // Send tool results (in web UI, we simulate or skip real tool execution)
-        const results = toolUses.map(tu => ({
-          type: 'tool-result',
-          toolUseID: tu.toolUseID,
-          tool: { name: tu.tool?.name },
-          output: { note: 'executed via web UI' }
-        }));
-        body = results;
-        continue;
-      }
-
-      // No tool-use — text response
-      const reasoning = parts.filter(p => p.type === 'reasoning');
-      for (const rp of reasoning) {
-        addMessage('reasoning', rp.text || '');
-      }
-
-      const texts = parts.filter(p => p.type === 'text');
-      if (texts.length > 0) {
-        const full = texts.map(p => p.text).join('\n');
-        addMessage('assistant', full);
-        done = true;
-      } else if (autoConfirm) {
-        autoConfirm = false;
-        body = { parts: [{ type: 'text', text: 'Exit plan mode and proceed with execution now. Use tools as needed.' }] };
-      } else {
-        addMessage('assistant', '(no text response)');
-        done = true;
-      }
-    } catch (e) {
-      addMessage('assistant', 'Error: ' + e.message);
-      done = true;
-    }
+  try {
+    await ensureSession();
+    const sent = await api('POST', sessionPath('/prompt'), { text });
+    if (active) active.promptId = sent?.id || null;
+  } catch (e) {
+    finish('Error: ' + e.message);
   }
-
-  loading = false;
-  SEND.disabled = false;
-  INPUT.disabled = false;
-  INPUT.focus();
 }
 
 SEND.addEventListener('click', () => {
@@ -187,13 +261,9 @@ SEND.addEventListener('click', () => {
   sendMessage(text);
 });
 
-INPUT.addEventListener('keydown', (e) => {
+INPUT.addEventListener('keydown', e => {
   if (e.key === 'Enter') SEND.click();
 });
 
-(async () => {
-  if (await init()) {
-    await createSession();
-  }
-})();
+init();
 </script>

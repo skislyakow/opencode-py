@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.1.0
+**Current version**: 1.1.1
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -126,7 +126,8 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 94 unit tests passing (sync + async); live smoke: `python examples/live/test_live_v2.py`
+- 97 unit tests passing (sync + async, incl. Web UI proxy); live smoke: `python examples/live/test_live_v2.py`
+- **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
 - **Pydantic response models** — `ServerInfoResponse`, `SessionResponse`, `PageResponse`, `ModelV2Info`, `ProviderV2Info` and more
@@ -141,7 +142,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 
 ### Known issues to fix
 
-1. **`web/index.html`** still uses the v1 API and needs porting to `/api/*` + Basic Auth.
+1. **(fixed)** `web/index.html` now uses the v2 API (`/api/*` + SSE); `web/server.py` proxies with Basic Auth and streams events.
 
 2. **Deprecated 0.x aliases** (`v2_api_*`, `v2_session_*`) remain for downstream code; schedule their removal for a future major release.
 
