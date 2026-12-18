@@ -299,9 +299,29 @@ and reports unreleased commits.
   release, I will warn you and ask whether to bump the version before
   committing.
 
-### Step J: Compare with official SDK
-1. Evaluate `opencode-ai` (official Stainless SDK) for low-level layer
-2. Consider using their client as base with our high-level wrapper
+### Step J: Compare with official SDK ✅ (2026-12-18)
+
+Evaluated `opencode-ai` 0.1.0a36 ("The official Python library for the opencode API",
+Stainless-generated). **Conclusion: do not adopt it as the low-level layer.**
+
+| | `opencode-ai` 0.1.0a36 | `opencode-py` 1.1.1 |
+|---|---|---|
+| API generation | v1 (`app`, `config`, `event`, `file`, `find`, `session`, `tui`; `session.chat()`/`abort()`/`share()`) | v2 (`/api/*`, `session_prompt()`/`context`/`wait`/`model`/`permission`) |
+| Auth | no Basic Auth option in `Client()` | generated password + HTTP Basic Auth |
+| Server lifecycle | none | binary detection/download, `create_opencode_server`, offline mode |
+| Streaming | Stainless `Stream` over v1 events | ~100 typed v2 events, `ask_stream()`, `collect=True` |
+| High-level API | none (raw generated resources) | `Opencode`, `opencode()`, failover, tools, MCP bridge |
+| Sync/async, retries, typed models | yes (Stainless, 2 retries) | yes (generated async client, backoff + jitter, Pydantic v2) |
+
+Also: last PyPI upload 2025-08-27 (still alpha), and the repository listed on
+PyPI (`sst/opencode-sdk-python`) returns 404. Upstream `anomalyco/opencode`
+`packages/sdk` is TypeScript-only (`@opencode/sdk`, an in-memory host), not a
+Python network client.
+
+Ideas worth borrowing later (no dependency): Stainless-style
+`with_raw_response`/`with_streaming_response` wrappers — our `raw_response` mode
+covers most of that; `default_headers`/`default_query` — covered by
+`copy()`/`with_options()`.
 
 ## Style Guide
 
