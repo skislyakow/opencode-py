@@ -45,7 +45,8 @@ with Opencode() as ai:
 (`session_create`, `session_prompt`, `model_list`, `fs_list`, ...).
 `scripts/gen-async-client.py` перегенерирует `_async_client.py` из `_client.py`
 после обновления opencode, а `python scripts/check-upstream.py` сверяет методы
-SDK со спецификацией сервера `/openapi.json`.
+SDK со спецификацией сервера `/openapi.json`. `python scripts/bench-poll-vs-sse.py --runs 5`
+сравнивает задержку промпта через SSE и polling на живом сервере.
 
 ### Выбор модели и failover
 

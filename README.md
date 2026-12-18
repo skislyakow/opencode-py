@@ -46,7 +46,8 @@ Every v2 operation is available as a typed low-level method (`session_create`,
 `session_prompt`, `model_list`, `fs_list`, ...). `scripts/gen-async-client.py`
 regenerates `_async_client.py` from `_client.py` after an opencode update, and
 `python scripts/check-upstream.py` checks every SDK path against the server's
-`/openapi.json`.
+`/openapi.json`. `python scripts/bench-poll-vs-sse.py --runs 5` compares SSE and
+polling prompt latency on a live server.
 
 ### Model selection and failover
 

@@ -52,7 +52,8 @@ opencode-py/
 │   └── test_offline.py        # offline flag
 ├── scripts/
 │   ├── check-upstream.py      # Verify SDK paths against the running server's /openapi.json
-│   └── gen-async-client.py    # Generate _async_client.py from _client.py
+│   ├── gen-async-client.py    # Generate _async_client.py from _client.py
+│   └── bench-poll-vs-sse.py   # Compare SSE and polling prompt latency on a live server
 ├── examples/
 │   ├── README.md              # How to run the live scripts
 │   ├── demo.py                # Quick tour of the v2 API
@@ -346,7 +347,22 @@ refactor(client): extract error handling to _handle()
 - [x] Audit `/global/event` SSE endpoint reliability in current opencode server
 - [x] If reliable: rework `Session.prompt()` to use `POST /api/session/{id}/prompt` + `/event` subscription
 - [x] Keep V1 as fallback (when model/format specified or SSE fails)
-- [ ] Benchmark: polling vs SSE latency difference (pending)
+- [x] Benchmark: polling vs SSE latency difference — `scripts/bench-poll-vs-sse.py` (results below)
+
+#### Benchmark results (2026-12-18, opencode v2.6.4, `opencode/big-pickle`, 5 runs each)
+
+Command: `python scripts/bench-poll-vs-sse.py --runs 5`
+
+| Path | First text (median) | Final reply (median) | Mean | Min–Max |
+|---|---|---|---|---|
+| SSE (`Session.prompt()`) | 2.43 s | 2.44 s | 2.40 s | 1.75–3.20 s |
+| Polling (`GET /session/{id}/context`, 100 ms) | 2.35 s | 2.67 s | 2.67 s | 2.23–3.19 s |
+
+Final reply: polling is ~0.23 s slower (9.3%). First-text latency is effectively
+the same (within noise). Most of the difference is the polling settle window
+(3 × 100 ms) needed to detect that generation stopped; SSE learns it from
+`session.execution.succeeded`. LLM generation (~2 s) dominates both numbers, so
+protocol overhead is small at this prompt size.
 
 ### Not planned
 - Multi-tenant pool, HOME isolation, registry, materials CLI fleet management — overkill for single-user SDK
