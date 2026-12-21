@@ -149,14 +149,24 @@ JSON-RPC-запрос (или батч) без HTTP-сервера, поэтом
 ### Офлайн-режим
 
 `offline=True` запрещает скачивание бинарника (`BinaryNotFoundError`, если его
-нет) и принудительно ставит `config["update"] = "disable"`. Каталог моделей
-models.dev сервер всё же может обновить — для полностью изолированной среды
-устанавливайте бинарник заранее и подготавливайте кэш каталога.
+нет), принудительно ставит `config["update"] = "disable"` и выставляет
+`OPENCODE_DISABLE_MODELS_FETCH=1`, чтобы сервер не обновлял каталог моделей.
+Для полностью изолированной среды установите бинарник заранее и передайте
+подготовленный JSON каталога models.dev через `models_path` (или укажите
+внутреннее зеркало в `models_url`):
 
 ```python
-with Opencode(offline=True, opencode_binary="/usr/local/bin/opencode") as ai:
+with Opencode(
+    offline=True,
+    opencode_binary="/usr/local/bin/opencode",
+    models_path="/opt/opencode/models.json",
+) as ai:
     print(ai.ask("Привет"))
 ```
+
+Параметры `models_path`, `models_url` и `disable_models_fetch` доступны также
+в `AsyncOpendcode` и `create_opencode_server()`. Явно включить обновление каталога
+можно через `disable_models_fetch=False`.
 
 ## CLI
 

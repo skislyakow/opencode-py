@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any, cast
 
 from opencode._client import OpencodeClient, model_ref
@@ -38,6 +39,9 @@ class Opencode:
         config: dict[str, Any] | None = None,
         opencode_binary: str | None = None,
         offline: bool = False,
+        models_path: str | Path | None = None,
+        models_url: str | None = None,
+        disable_models_fetch: bool | None = None,
         mcp_servers: dict[str, MCPToolBridge] | None = None,
     ):
         self._model = model
@@ -49,6 +53,9 @@ class Opencode:
         self._config = config
         self._opencode_binary = opencode_binary
         self._offline = offline
+        self._models_path = models_path
+        self._models_url = models_url
+        self._disable_models_fetch = disable_models_fetch
         self._mcp_servers = mcp_servers or {}
 
         self._server: OpencodeServer | None = None
@@ -81,6 +88,9 @@ class Opencode:
             config=self._config,
             opencode_binary=self._opencode_binary,
             offline=self._offline,
+            models_path=self._models_path,
+            models_url=self._models_url,
+            disable_models_fetch=self._disable_models_fetch,
         )
         client = OpencodeClient(
             base_url=server.url,

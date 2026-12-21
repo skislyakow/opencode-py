@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.1.1 (unreleased)
+## 1.2.0 (unreleased)
+
+- feat(offline): `offline=True` now also sets `OPENCODE_DISABLE_MODELS_FETCH=1` so the v2 server does not refresh the model catalog
+- feat(server): `models_path`, `models_url` and `disable_models_fetch` options on `create_opencode_server()`, `Opencode()` and `AsyncOpendcode()` — seed the catalog from a local models.dev JSON file or an internal mirror for air-gapped use
+- test: 100 unit tests (offline catalog env, high-level option pass-through)
+
+## 1.1.1 (2026-12-18)
 
 - fix(web): port the Web UI to the v2 API — `/api/*` endpoints, Basic Auth injection in the proxy, streaming SSE responses and a threaded proxy so prompts work while `/api/event` is open; server-side tools are auto-approved, model is selectable via the header field or `?model=`
 - test: 97 unit tests (state/failover hook, async permissions, transport-independent MCP bridge, offline mode, high-level pass-through, Web UI proxy)

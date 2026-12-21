@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.1.1
+**Current version**: 1.2.0
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -127,7 +127,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 97 unit tests passing (sync + async, incl. Web UI proxy); live smoke: `python examples/live/test_live_v2.py`
+- 100 unit tests passing (sync + async, incl. Web UI proxy and air-gapped catalog env); live smoke: `python examples/live/test_live_v2.py`
 - **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
@@ -139,7 +139,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - **`copy()`/`with_options()`** — immutable client cloning with overrides
 - **Failover-ready sessions** — `on_event` hook, normalized `SessionState` / `ExecutionFailure`, `Session.status()`; async permission callbacks; `on_event`/`tool_executor`/`mcp_servers` also available on high-level `ask`/`ask_stream`/`opencode()` APIs
 - **MCP bridge** — `MCPToolBridge` exposes Python callables as standard MCP JSON-RPC tools; `dispatch()` is transport-independent, handlers may be async, `config_overrides` tunes the remote config; neutral naming, no app-specific API
-- **Offline mode** — `offline=True` blocks binary download and disables server self-update
+- **Offline mode** — `offline=True` blocks binary download, disables server self-update and model-catalog fetch (`OPENCODE_DISABLE_MODELS_FETCH=1`); `models_path` / `models_url` / `disable_models_fetch` on `create_opencode_server()`, `Opencode()` and `AsyncOpendcode()` seed the catalog from a local file or internal mirror
 
 ### Known issues to fix
 
@@ -147,7 +147,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 
 2. **Deprecated 0.x aliases** (`v2_api_*`, `v2_session_*`) remain for downstream code; schedule their removal for a future major release.
 
-3. **Model catalog refresh** has no v2 config knob; `offline=True` only blocks the binary download and self-update. For air-gapped use, preinstall the binary and seed the catalog cache.
+3. **(fixed)** `offline=True` now also disables model-catalog fetch; `models_path` / `models_url` seed the catalog from a local file or internal mirror.
 
 ## Architecture
 
@@ -284,7 +284,7 @@ and reports unreleased commits.
 
 **Release checklist:**
 - [ ] `python scripts/check-release.py -v` — confirms release is due
-- [ ] `git log --oneline v0.2.0..HEAD` — review unreleased changes
+- [ ] `git log --oneline v1.1.0..HEAD` — review unreleased changes
 - [ ] Version bumped in `pyproject.toml`
 - [ ] CI green on master
 - [ ] `python -m build && twine check dist/*` — wheel is valid

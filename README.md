@@ -153,15 +153,24 @@ The bundled loopback server is optional. See `examples/mcp_in_process.py` and
 ### Offline mode
 
 `offline=True` refuses to download the `opencode` binary (raising
-`BinaryNotFoundError` if none is installed) and forces `config["update"] =
-"disable"`. OpenCode may still refresh its model catalog from models.dev;
-for a strictly air-gapped setup, preinstall the binary and seed the catalog
-cache.
+`BinaryNotFoundError` if none is installed), forces `config["update"] =
+"disable"` and sets `OPENCODE_DISABLE_MODELS_FETCH=1` so the server does not
+refresh its model catalog. For a strictly air-gapped setup, preinstall the
+binary and pass a pre-seeded models.dev JSON file via `models_path` (or point
+`models_url` at an internal mirror):
 
 ```python
-with Opencode(offline=True, opencode_binary="/usr/local/bin/opencode") as ai:
+with Opencode(
+    offline=True,
+    opencode_binary="/usr/local/bin/opencode",
+    models_path="/opt/opencode/models.json",
+) as ai:
     print(ai.ask("Hello"))
 ```
+
+`models_path`, `models_url` and `disable_models_fetch` are also available on
+`AsyncOpendcode` and `create_opencode_server()`. Pass
+`disable_models_fetch=False` to re-enable catalog updates explicitly.
 
 ## CLI
 

@@ -1,4 +1,4 @@
-# Verification Checklist — 1.1.1
+# Verification Checklist — 1.2.0
 
 Перед публикацией нужно проверить:
 
@@ -8,7 +8,7 @@
 pytest tests/ -v
 ```
 
-Ожидается: **97 passed**.
+Ожидается: **100 passed**.
 
 ## 2. Линтер и типы
 
@@ -80,7 +80,7 @@ python scripts/check-upstream.py
 python scripts/check-release.py -v
 ```
 
-Версия в `pyproject.toml` (1.1.1) отличается от последнего тега (`v1.1.0`) —
+Версия в `pyproject.toml` (1.2.0) отличается от последнего тега (`v1.1.1`) —
 релиз готов к публикации.
 
 ---
@@ -88,7 +88,7 @@ python scripts/check-release.py -v
 После успешной проверки:
 
 ```bash
-git tag v1.1.1
+git tag v1.2.0
 git push origin master --tags
 python -m build
 twine check dist/*

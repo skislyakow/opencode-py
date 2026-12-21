@@ -7,6 +7,7 @@ import secrets
 import socket
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 from opencode._binary import ensure_opencode
@@ -51,6 +52,9 @@ def create_opencode_server(
     opencode_binary: str | None = None,
     password: str | None = None,
     offline: bool = False,
+    models_path: str | Path | None = None,
+    models_url: str | None = None,
+    disable_models_fetch: bool | None = None,
 ) -> OpencodeServer:
     """Start ``opencode serve`` and wait until it is listening.
 
@@ -58,7 +62,13 @@ def create_opencode_server(
     A random password is generated unless ``password`` is given; it is passed
     to the server via ``OPENCODE_SERVER_PASSWORD`` and exposed as
     :attr:`OpencodeServer.password`. With ``offline=True`` no binary is
-    downloaded and ``config["update"]`` is forced to ``"disable"``.
+    downloaded, ``config["update"]`` is forced to ``"disable"`` and the model
+    catalog is not fetched (``OPENCODE_DISABLE_MODELS_FETCH=1``).
+
+    For air-gapped use, pass ``models_path`` pointing at a pre-seeded
+    models.dev JSON file (``OPENCODE_MODELS_PATH``), ``models_url`` for an
+    internal mirror (``OPENCODE_MODELS_URL``), or set
+    ``disable_models_fetch=False`` to re-enable fetching explicitly.
     """
     binary = opencode_binary or ensure_opencode(allow_download=not offline)
     port = port if port is not None else _find_free_port(hostname)
@@ -70,6 +80,13 @@ def create_opencode_server(
     env["OPENCODE_SERVER_PASSWORD"] = password
     if offline:
         config = {**(config or {}), "update": "disable"}
+        env["OPENCODE_DISABLE_MODELS_FETCH"] = "1"
+    if disable_models_fetch is not None:
+        env["OPENCODE_DISABLE_MODELS_FETCH"] = "1" if disable_models_fetch else "0"
+    if models_path is not None:
+        env["OPENCODE_MODELS_PATH"] = str(models_path)
+    if models_url is not None:
+        env["OPENCODE_MODELS_URL"] = models_url
     if config:
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
 
