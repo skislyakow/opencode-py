@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.1 (unreleased)
+
+- feat(client): deprecated 0.x aliases (`v2_api_model_list`, `v2_api_session_switch_model`, `v2_session_prompt`, `v2_session_context`) now emit `DeprecationWarning` with a replacement hint; sync and async clients stay compatible
+- test: 102 unit tests (deprecation warnings for sync/async aliases)
+
+## 1.2.0 (2026-12-21)
 
 - feat(offline): `offline=True` now also sets `OPENCODE_DISABLE_MODELS_FETCH=1` so the v2 server does not refresh the model catalog
 - feat(server): `models_path`, `models_url` and `disable_models_fetch` options on `create_opencode_server()`, `Opencode()` and `AsyncOpendcode()` — seed the catalog from a local models.dev JSON file or an internal mirror for air-gapped use

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import random
 import time
+import warnings
 from typing import Any, TypeVar, cast, get_args, get_origin
 
 import httpx
@@ -442,7 +443,6 @@ class OpencodeClient:
 
     def with_options(self, **kwargs: Any) -> OpencodeClient:
         return self.copy(**kwargs)
-
 
     # ------------------------------------------------------------------
     # Server
@@ -1027,20 +1027,42 @@ class OpencodeClient:
 
     def close(self) -> None:
         self._client.close()
+
     # ------------------------------------------------------------------
     # Deprecated aliases kept for code written against opencode-py 0.x
     # ------------------------------------------------------------------
 
     def v2_api_model_list(self, **params: Any) -> list[ModelV2Info]:
+        warnings.warn(
+            "v2_api_model_list() is deprecated; use model_list() instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return self.model_list(**params)
 
     def v2_api_session_switch_model(self, session_id: str, body: Any = None, **kwargs: Any) -> None:
+        warnings.warn(
+            "v2_api_session_switch_model() is deprecated; "
+            "use session_switch_model(session_id, model) instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         model = body.get("model", body) if isinstance(body, dict) else body
         self.session_switch_model(session_id, model)
 
     def v2_session_prompt(self, session_id: str, prompt: Any, **kwargs: Any) -> PromptResponse:
+        warnings.warn(
+            "v2_session_prompt() is deprecated; use session_prompt(session_id, text) instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         text = prompt.get("text", "") if isinstance(prompt, dict) else str(prompt)
         return self.session_prompt(session_id, text, **kwargs)
 
     def v2_session_context(self, session_id: str) -> list[dict[str, Any]]:
+        warnings.warn(
+            "v2_session_context() is deprecated; use session_context(session_id) instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return self.session_context(session_id)

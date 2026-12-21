@@ -101,11 +101,51 @@ def test_deprecated_v2_aliases() -> None:
         return httpx.Response(200, json={"data": {}})
 
     client = _client(handler)
-    assert len(client.v2_api_model_list()) == 1
-    client.v2_api_session_switch_model(
-        SID, {"model": {"id": "qwen2.5:1.5b", "providerID": "ollama"}}
-    )
+    with pytest.warns(DeprecationWarning):
+        assert len(client.v2_api_model_list()) == 1
+    with pytest.warns(DeprecationWarning):
+        client.v2_api_session_switch_model(
+            SID, {"model": {"id": "qwen2.5:1.5b", "providerID": "ollama"}}
+        )
     assert seen["body"] == {"model": {"id": "qwen2.5:1.5b", "providerID": "ollama"}}
+
+
+def _alias_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/model":
+        return httpx.Response(200, json={"data": []})
+    if request.url.path.endswith("/prompt"):
+        return httpx.Response(200, json={"data": {"id": "msg_1"}})
+    if request.url.path.endswith("/context"):
+        return httpx.Response(200, json={"data": []})
+    return httpx.Response(200, json={"data": {}})
+
+
+def test_v2_aliases_emit_deprecation_warnings() -> None:
+    client = _client(_alias_handler)
+    with pytest.warns(DeprecationWarning, match="use model_list"):
+        client.v2_api_model_list()
+    with pytest.warns(DeprecationWarning, match="use session_switch_model"):
+        client.v2_api_session_switch_model(SID, {"model": {"id": "m", "providerID": "p"}})
+    with pytest.warns(DeprecationWarning, match="use session_prompt"):
+        client.v2_session_prompt(SID, {"text": "hi"})
+    with pytest.warns(DeprecationWarning, match="use session_context"):
+        client.v2_session_context(SID)
+
+
+@pytest.mark.asyncio
+async def test_async_v2_aliases_emit_deprecation_warnings() -> None:
+    client = AsyncOpendcodeClient(
+        base_url="http://test",
+        httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(_alias_handler)),
+    )
+    with pytest.warns(DeprecationWarning, match="use model_list"):
+        await client.v2_api_model_list()
+    with pytest.warns(DeprecationWarning, match="use session_switch_model"):
+        await client.v2_api_session_switch_model(SID, {"model": {"id": "m", "providerID": "p"}})
+    with pytest.warns(DeprecationWarning, match="use session_prompt"):
+        await client.v2_session_prompt(SID, {"text": "hi"})
+    with pytest.warns(DeprecationWarning, match="use session_context"):
+        await client.v2_session_context(SID)
 
 
 def test_keep_opencode_switches_model_instead_of_warning() -> None:
