@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from opencode._client import OpencodeClient, model_ref
+from opencode._errors import NotFoundError, OpencodeError
 from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, StreamResult
 from opencode._server import OpencodeServer, create_opencode_server
 from opencode._session import EventHook, Session, _permission_reply, _PromptWatch
+from opencode._session_state import state_from_info
 from opencode._tools import ToolExecutor
 
 _opencode_state: dict[str, Any] = {}
@@ -135,6 +137,23 @@ class Opencode:
         kwargs.setdefault("model", self._resolve_model())
         raw = self.client.session_create(agent=agent, **kwargs)
         return Session(self.client, raw.id or "")
+
+    def resume(self, session_id: str, *, model: str | dict[str, str] | None = None) -> Session:
+        """Attach to an existing session and continue its conversation.
+
+        Sessions persist in the opencode server's database, so the id can be
+        saved and reused after the process (or even the server) restarts.
+        State (agent, model, provider) is seeded from the server's session info.
+        """
+        try:
+            info = self.client.session_get(session_id)
+        except NotFoundError as exc:
+            raise OpencodeError(f"Session {session_id} not found") from exc
+        session = Session(self.client, session_id)
+        session._state = state_from_info(info)
+        if model is not None:
+            session.use_model(model)
+        return session
 
     def _resolve_model(self) -> dict[str, str] | None:
         return _resolve_model(model=self._model, config=self._config)

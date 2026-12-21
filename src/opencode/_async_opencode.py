@@ -8,12 +8,14 @@ from typing import Any, cast
 
 from opencode._async_client import AsyncOpendcodeClient
 from opencode._async_session import AsyncSession
+from opencode._errors import NotFoundError, OpencodeError
 from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import SessionMessage
 from opencode._opencode import _extract_text, _resolve_model
 from opencode._response_models import AsyncStreamResult, OpencodeResponse
 from opencode._server import OpencodeServer, create_opencode_server
 from opencode._session import EventHook, _permission_reply, _PromptWatch
+from opencode._session_state import state_from_info
 from opencode._tools import ToolExecutor
 
 _async_opencode_state: dict[str, Any] = {}
@@ -135,6 +137,20 @@ class AsyncOpendcode:
         kwargs.setdefault("model", _resolve_model(model=self._model, config=self._config))
         raw = await self.client.session_create(agent=agent, **kwargs)
         return AsyncSession(self.client, raw.id or "")
+
+    async def resume(
+        self, session_id: str, *, model: str | dict[str, str] | None = None
+    ) -> AsyncSession:
+        """Async version of :meth:`Opencode.resume`."""
+        try:
+            info = await self.client.session_get(session_id)
+        except NotFoundError as exc:
+            raise OpencodeError(f"Session {session_id} not found") from exc
+        session = AsyncSession(self.client, session_id)
+        session._state = state_from_info(info)
+        if model is not None:
+            await session.use_model(model)
+        return session
 
     async def ask(
         self,

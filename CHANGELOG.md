@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.2.1 (unreleased)
+## 1.3.0 (unreleased)
+
+- feat(session): `Opencode.resume(session_id)` and `AsyncOpendcode.resume()` reattach to an existing session — persisted by the opencode server, so the conversation survives process and server restarts; state (agent/model/provider) is seeded from `session_get()`, `model=` switches the model, unknown ids raise `OpencodeError`
+- docs: "Resuming a session" in both READMEs and `examples/resume.py` (save the id, continue in the next run)
+- test: 106 unit tests (sync/async resume, state seeding, 404, model switch)
+
+## 1.2.1 (2026-12-21)
 
 - feat(client): deprecated 0.x aliases (`v2_api_model_list`, `v2_api_session_switch_model`, `v2_session_prompt`, `v2_session_context`) now emit `DeprecationWarning` with a replacement hint; sync and async clients stay compatible
 - test: 102 unit tests (deprecation warnings for sync/async aliases)

@@ -391,6 +391,31 @@ r3 = opencode("That's all", keep=False)        # closes server
 # Also accepts: model, port, directory, config, agent
 ```
 
+### Resuming a session
+
+`keep=True` lives only inside one Python process. Session IDs, however, are
+persisted by the opencode server, so a conversation can be continued in another
+run — even after the server restarts:
+
+```python
+from pathlib import Path
+from opencode import Opencode
+
+with Opencode() as ai:
+    session = ai.create_session()
+    session.prompt("My name is Alice")
+    Path("session.id").write_text(session.id)
+
+# later, in another process:
+with Opencode() as ai:
+    session = ai.resume(Path("session.id").read_text())
+    print(session.prompt("What's my name?"))
+```
+
+`AsyncOpendcode.resume()` is the async counterpart; pass `model=` to switch the
+model when resuming. An unknown id raises `OpencodeError`. See
+`examples/resume.py` for a complete round-trip.
+
 ### Tools and permissions
 
 Tools (`shell`, `write`, `edit`, `read`, ...) run **on the opencode server**.

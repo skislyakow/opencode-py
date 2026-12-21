@@ -366,6 +366,31 @@ r3 = opencode("Хватит", keep=False)               # закрывает с�
 # Также принимает: model, port, directory, config, agent
 ```
 
+### Возобновление сессии
+
+`keep=True` живёт только внутри одного процесса Python. Но ID сессий сохраняются
+на сервере opencode, поэтому диалог можно продолжить в другом запуске — даже
+после перезапуска сервера:
+
+```python
+from pathlib import Path
+from opencode import Opencode
+
+with Opencode() as ai:
+    session = ai.create_session()
+    session.prompt("Меня зовут Вася")
+    Path("session.id").write_text(session.id)
+
+# позже, в другом процессе:
+with Opencode() as ai:
+    session = ai.resume(Path("session.id").read_text())
+    print(session.prompt("Как меня зовут?"))
+```
+
+`AsyncOpendcode.resume()` — асинхронный аналог; параметр `model=` позволяет
+переключить модель при возобновлении. Неизвестный ID вызывает `OpencodeError`.
+Полный пример — `examples/resume.py`.
+
 ### Инструменты и разрешения
 
 Инструменты (`shell`, `write`, `edit`, `read`, ...) выполняются **на сервере

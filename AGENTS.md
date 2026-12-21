@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.2.1
+**Current version**: 1.3.0
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -57,6 +57,7 @@ opencode-py/
 ├── examples/
 │   ├── README.md              # How to run the live scripts
 │   ├── demo.py                # Quick tour of the v2 API
+│   ├── resume.py              # Save a session id and resume it in a new process
 │   └── live/                  # live.py, live_async.py, streaming, raw, SSE,
 │                              # mcp_bridge.py, test_live*.py, test_all.py
 ├── web/
@@ -127,7 +128,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 102 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env and deprecation warnings); live smoke: `python examples/live/test_live_v2.py`
+- 106 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings and session resume); live smoke: `python examples/live/test_live_v2.py`
 - **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
@@ -140,6 +141,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - **Failover-ready sessions** — `on_event` hook, normalized `SessionState` / `ExecutionFailure`, `Session.status()`; async permission callbacks; `on_event`/`tool_executor`/`mcp_servers` also available on high-level `ask`/`ask_stream`/`opencode()` APIs
 - **MCP bridge** — `MCPToolBridge` exposes Python callables as standard MCP JSON-RPC tools; `dispatch()` is transport-independent, handlers may be async, `config_overrides` tunes the remote config; neutral naming, no app-specific API
 - **Offline mode** — `offline=True` blocks binary download, disables server self-update and model-catalog fetch (`OPENCODE_DISABLE_MODELS_FETCH=1`); `models_path` / `models_url` / `disable_models_fetch` on `create_opencode_server()`, `Opencode()` and `AsyncOpendcode()` seed the catalog from a local file or internal mirror
+- **Session resume** — `Opencode.resume(session_id)` / `AsyncOpendcode.resume()` reattach to a persisted session (survives process and server restarts), seed `SessionState` from `session_get()` and optionally switch the model; `examples/resume.py` shows the round-trip
 
 ### Known issues to fix
 

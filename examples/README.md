@@ -7,6 +7,7 @@ model configuration.
 ```bash
 # From the repository root, after `pip install -e ".[dev]"`:
 python examples/demo.py                     # quick tour of the v2 API
+python examples/resume.py                   # save a session id, resume in the next run
 python examples/live/live.py                # sync multi-turn dialog
 python examples/live/live_async.py          # async multi-turn dialog
 python examples/live/live_streaming.py      # streaming dialog
