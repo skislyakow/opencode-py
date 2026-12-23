@@ -11,7 +11,13 @@ from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, StreamResult
 from opencode._server import OpencodeServer, create_opencode_server
-from opencode._session import EventHook, Session, _permission_reply, _PromptWatch
+from opencode._session import (
+    EventHook,
+    Session,
+    _maybe_failover,
+    _permission_reply,
+    _PromptWatch,
+)
 from opencode._session_state import state_from_info
 from opencode._tools import ToolExecutor
 
@@ -155,6 +161,20 @@ class Opencode:
             session.use_model(model)
         return session
 
+    def import_session(
+        self,
+        transcript: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        directory: str | None = None,
+        parent_id: str | None = None,
+    ) -> Session:
+        """Import an exported transcript and return the resulting :class:`Session`."""
+        raw = self.client.session_import(
+            transcript, session_id=session_id, directory=directory, parent_id=parent_id
+        )
+        return Session(self.client, raw.id or "")
+
     def _resolve_model(self) -> dict[str, str] | None:
         return _resolve_model(model=self._model, config=self._config)
 
@@ -170,6 +190,9 @@ class Opencode:
         wait: bool = True,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         on_event: EventHook | None = None,
         tool_executor: ToolExecutor | None = None,
     ) -> str | OpencodeResponse:
@@ -184,6 +207,9 @@ class Opencode:
                 format=format,
                 poll_timeout=poll_timeout,
                 collect=collect,
+                delivery=delivery,
+                failover_model=failover_model,
+                failover_threshold=failover_threshold,
                 on_event=on_event,
                 tool_executor=tool_executor or ToolExecutor(),
             )
@@ -195,6 +221,9 @@ class Opencode:
                 format=format,
                 poll_timeout=poll_timeout,
                 collect=collect,
+                delivery=delivery,
+                failover_model=failover_model,
+                failover_threshold=failover_threshold,
                 on_event=on_event,
             )
         if collect:
@@ -210,6 +239,9 @@ class Opencode:
         session: Session | None = None,
         model: str | dict[str, str] | None = None,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         on_event: EventHook | None = None,
     ) -> Iterator[str]:
         """Yield assistant text deltas (``session.text.delta``) as they arrive.
@@ -227,9 +259,10 @@ class Opencode:
             session.use_model(model)
         sid = session.id
         client = self.client
+        _maybe_failover(client, sid, failover_model, failover_threshold)
         # Subscribe before sending so no events are missed
         stream = client.event_subscribe()
-        sent = client.session_prompt(sid, prompt, files=files)
+        sent = client.session_prompt(sid, prompt, files=files, delivery=delivery)
         watch = _PromptWatch(sid, sent.id or "", collect=False, quiet=True)
 
         def gen() -> Iterator[Any]:

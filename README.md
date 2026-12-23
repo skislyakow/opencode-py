@@ -416,9 +416,38 @@ with Opencode() as ai:
 model when resuming. An unknown id raises `OpencodeError`. See
 `examples/resume.py` for a complete round-trip.
 
-For moving transcripts between machines, the low-level client also exposes
-`session_export()` / `session_import()` (pass `session_id=` to import as a copy),
-plus `session_context_usage()`, `usage_limits()` and `session_stats()`.
+For moving transcripts between machines, use `session.export()` and
+`ai.import_session(transcript, session_id=...)` (or the low-level
+`session_export()` / `session_import()`). `session.usage()` returns a typed
+`SessionUsage` with context occupancy, account limits and session state.
+
+### Queue control and proactive failover
+
+```python
+with Opencode() as ai:
+    session = ai.resume(saved_id)
+
+    # Inspect / steer / cancel pending prompts
+    for item in session.inbox_items():
+        ...
+    session.steer_inbox(item["id"])
+    session.cancel_inbox(other_id)
+
+    # Switch model before prompting if usage limits are near exhaustion
+    usage = session.usage()
+    reply = session.prompt(
+        "Continue",
+        delivery="steer",
+        failover_model="opencode/big-pickle",
+        failover_threshold=90.0,
+    )
+```
+
+`failover_model=` and `delivery=` are also available on `Session.ask()`,
+`Opencode.ask()`, `ask_stream()` and their async counterparts. When a Go usage
+meter is `limited` or reaches `failover_threshold` percent, the session switches
+to `failover_model` before sending the prompt; otherwise the current model is
+kept. Reactive failover via `on_event` still works as before.
 
 ### Tools and permissions
 

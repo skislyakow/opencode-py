@@ -10,7 +10,13 @@ from opencode._errors import APITimeoutError, OpencodeError
 from opencode._logs import logger
 from opencode._models import SessionMessage
 from opencode._response_models import OpencodeResponse, PageResponse, SessionResponse
-from opencode._session_state import SessionState, state_from_info, update_state
+from opencode._session_state import (
+    SessionState,
+    SessionUsage,
+    limits_exhausted,
+    state_from_info,
+    update_state,
+)
 from opencode._stream_events import StreamEvent, parse_stream_event
 from opencode._tools import ToolExecutor
 
@@ -25,6 +31,23 @@ def _check_format(format: dict[str, Any] | None) -> None:
         raise OpencodeError(
             "Structured output (format=...) is not supported by the opencode v2 API"
         )
+
+
+def _maybe_failover(
+    client: OpencodeClient,
+    session_id: str,
+    failover_model: str | dict[str, str] | None,
+    threshold: float,
+) -> None:
+    """Switch model before prompting when account usage limits are near exhaustion."""
+    if failover_model is None:
+        return
+    try:
+        limits = client.usage_limits()
+    except OpencodeError:
+        return
+    if limits_exhausted(limits, threshold=threshold):
+        client.session_switch_model(session_id, failover_model)
 
 
 class _PromptWatch:
@@ -120,6 +143,9 @@ class Session:
         wait: bool = True,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         tool_executor: ToolExecutor | None = None,
         quiet: bool = True,
         on_event: EventHook | None = None,
@@ -127,23 +153,26 @@ class Session:
         """Send a prompt and (by default) wait for the assistant's reply.
 
         Uses ``POST /api/session/{id}/prompt`` and follows ``/api/event`` until
-        the execution finishes. ``model`` switches the session model first.
-        Permission requests are answered by ``tool_executor`` (rejected if
-        ``None``). With ``wait=False`` the queued user message is returned.
+        the execution finishes. ``model`` switches the session model first;
+        ``failover_model`` switches it proactively when usage limits are near
+        exhaustion. Permission requests are answered by ``tool_executor``
+        (rejected if ``None``). With ``wait=False`` the queued user message is
+        returned.
         """
         _check_format(format)
+        _maybe_failover(self._client, self.id, failover_model, failover_threshold)
         if model is not None:
             self._client.session_switch_model(self.id, model)
         if not wait:
             sent = self._client.session_prompt(
-                self.id, text, files=files, agents=agents, skills=skills
+                self.id, text, files=files, agents=agents, skills=skills, delivery=delivery
             )
             return _user_message(sent, text)
 
         deadline = time.monotonic() + poll_timeout
         with closing(self._client.event_subscribe()) as stream:
             sent = self._client.session_prompt(
-                self.id, text, files=files, agents=agents, skills=skills
+                self.id, text, files=files, agents=agents, skills=skills, delivery=delivery
             )
             watch = _PromptWatch(self.id, sent.id or "", collect=collect, quiet=quiet)
             for line in stream.iter_lines():
@@ -183,6 +212,9 @@ class Session:
         quiet: bool = False,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         on_event: EventHook | None = None,
     ) -> OpencodeResponse | SessionMessage:
         """Like :meth:`prompt`, answering permission requests with ``tool_executor``
@@ -194,6 +226,9 @@ class Session:
             format=format,
             poll_timeout=poll_timeout,
             collect=collect,
+            delivery=delivery,
+            failover_model=failover_model,
+            failover_threshold=failover_threshold,
             tool_executor=tool_executor or ToolExecutor(),
             quiet=quiet,
             on_event=on_event,
@@ -223,6 +258,30 @@ class Session:
 
     def info(self) -> SessionResponse:
         return self._client.session_get(self.id)
+
+    def export(self, *, sanitize: bool | None = None) -> dict[str, Any]:
+        """Export a complete projected transcript (experimental server endpoint)."""
+        return self._client.session_export(self.id, sanitize=sanitize)
+
+    def inbox_items(self) -> list[dict[str, Any]]:
+        """Pending inbox items of this session."""
+        return self._client.session_inbox(self.id)
+
+    def steer_inbox(self, inbox_id: str) -> None:
+        """Change a pending inbox item's delivery to ``steer``."""
+        self._client.session_inbox_update(self.id, inbox_id, "steer")
+
+    def cancel_inbox(self, inbox_id: str) -> None:
+        """Cancel a pending inbox item that has not yet been delivered."""
+        self._client.session_inbox_cancel(self.id, inbox_id)
+
+    def usage(self) -> SessionUsage:
+        """Context occupancy, account usage limits and normalized session state."""
+        return SessionUsage(
+            context=self._client.session_context_usage(self.id),
+            limits=self._client.usage_limits(),
+            state=self.status(),
+        )
 
     def messages(self, **params: Any) -> PageResponse:
         return self._client.session_messages(self.id, **params)

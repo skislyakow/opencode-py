@@ -17,8 +17,31 @@ from opencode._session import (
     _PromptWatch,
     _user_message,
 )
-from opencode._session_state import SessionState, state_from_info, update_state
+from opencode._session_state import (
+    SessionState,
+    SessionUsage,
+    limits_exhausted,
+    state_from_info,
+    update_state,
+)
 from opencode._tools import ToolExecutor
+
+
+async def _maybe_failover(
+    client: AsyncOpendcodeClient,
+    session_id: str,
+    failover_model: str | dict[str, str] | None,
+    threshold: float,
+) -> None:
+    """Async version of :func:`opencode._session._maybe_failover`."""
+    if failover_model is None:
+        return
+    try:
+        limits = await client.usage_limits()
+    except OpencodeError:
+        return
+    if limits_exhausted(limits, threshold=threshold):
+        await client.session_switch_model(session_id, failover_model)
 
 
 class AsyncSession:
@@ -39,17 +62,21 @@ class AsyncSession:
         wait: bool = True,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         tool_executor: ToolExecutor | None = None,
         quiet: bool = True,
         on_event: EventHook | None = None,
     ) -> OpencodeResponse | SessionMessage:
         """Async version of :meth:`Session.prompt`; *on_event* may be async."""
         _check_format(format)
+        await _maybe_failover(self._client, self.id, failover_model, failover_threshold)
         if model is not None:
             await self._client.session_switch_model(self.id, model)
         if not wait:
             sent = await self._client.session_prompt(
-                self.id, text, files=files, agents=agents, skills=skills
+                self.id, text, files=files, agents=agents, skills=skills, delivery=delivery
             )
             return _user_message(sent, text)
 
@@ -57,7 +84,7 @@ class AsyncSession:
         stream = await self._client.event_subscribe()
         try:
             sent = await self._client.session_prompt(
-                self.id, text, files=files, agents=agents, skills=skills
+                self.id, text, files=files, agents=agents, skills=skills, delivery=delivery
             )
             watch = _PromptWatch(self.id, sent.id or "", collect=collect, quiet=quiet)
             async for line in stream.aiter_lines():
@@ -106,6 +133,9 @@ class AsyncSession:
         quiet: bool = False,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         on_event: EventHook | None = None,
     ) -> OpencodeResponse | SessionMessage:
         """Async version of :meth:`Session.ask`."""
@@ -116,6 +146,9 @@ class AsyncSession:
             format=format,
             poll_timeout=poll_timeout,
             collect=collect,
+            delivery=delivery,
+            failover_model=failover_model,
+            failover_threshold=failover_threshold,
             tool_executor=tool_executor or ToolExecutor(),
             quiet=quiet,
             on_event=on_event,
@@ -142,6 +175,27 @@ class AsyncSession:
 
     async def info(self) -> SessionResponse:
         return await self._client.session_get(self.id)
+
+    async def export(self, *, sanitize: bool | None = None) -> dict[str, Any]:
+        """Async version of :meth:`Session.export`."""
+        return await self._client.session_export(self.id, sanitize=sanitize)
+
+    async def inbox_items(self) -> list[dict[str, Any]]:
+        return await self._client.session_inbox(self.id)
+
+    async def steer_inbox(self, inbox_id: str) -> None:
+        await self._client.session_inbox_update(self.id, inbox_id, "steer")
+
+    async def cancel_inbox(self, inbox_id: str) -> None:
+        await self._client.session_inbox_cancel(self.id, inbox_id)
+
+    async def usage(self) -> SessionUsage:
+        """Async version of :meth:`Session.usage`."""
+        return SessionUsage(
+            context=await self._client.session_context_usage(self.id),
+            limits=await self._client.usage_limits(),
+            state=await self.status(),
+        )
 
     async def messages(self, **params: Any) -> PageResponse:
         return await self._client.session_messages(self.id, **params)

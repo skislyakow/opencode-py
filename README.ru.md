@@ -391,9 +391,38 @@ with Opencode() as ai:
 переключить модель при возобновлении. Неизвестный ID вызывает `OpencodeError`.
 Полный пример — `examples/resume.py`.
 
-Для переноса истории между машинами в низкоуровневом клиенте есть
-`session_export()` / `session_import()` (`session_id=` импортирует как копию),
-а также `session_context_usage()`, `usage_limits()` и `session_stats()`.
+Для переноса истории между машинами используйте `session.export()` и
+`ai.import_session(transcript, session_id=...)` (или низкоуровневые
+`session_export()` / `session_import()`). `session.usage()` возвращает типизированный
+`SessionUsage`: заполнение контекста, лимиты аккаунта и состояние сессии.
+
+### Управление очередью и проактивный failover
+
+```python
+with Opencode() as ai:
+    session = ai.resume(saved_id)
+
+    # Посмотреть / перенаправить / отменить ожидающие промпты
+    for item in session.inbox_items():
+        ...
+    session.steer_inbox(item["id"])
+    session.cancel_inbox(other_id)
+
+    # Переключить модель до промпта, если лимиты почти исчерпаны
+    usage = session.usage()
+    reply = session.prompt(
+        "Продолжим",
+        delivery="steer",
+        failover_model="opencode/big-pickle",
+        failover_threshold=90.0,
+    )
+```
+
+`failover_model=` и `delivery=` доступны также в `Session.ask()`, `Opencode.ask()`,
+`ask_stream()` и их асинхронных версиях. Если какой-либо Go-счётчик лимита
+помечен `limited` или достиг `failover_threshold` процентов, сессия переключается
+на `failover_model` перед отправкой промпта; иначе текущая модель сохраняется.
+Реактивный failover через `on_event` продолжает работать как раньше.
 
 ### Инструменты и разрешения
 

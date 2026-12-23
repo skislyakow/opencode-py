@@ -44,6 +44,26 @@ class SessionState(BaseModel):
         return {"providerID": self.provider, "id": self.model}
 
 
+class SessionUsage(BaseModel):
+    """Context occupancy, account limits and session state in one view."""
+
+    model_config = ConfigDict(extra="allow")
+
+    context: dict[str, Any] = {}
+    limits: dict[str, Any] | None = None
+    state: SessionState
+
+
+def limits_exhausted(limits: dict[str, Any] | None, *, threshold: float = 90.0) -> bool:
+    """True when any Go usage meter is limited or at/above *threshold* percent."""
+    go = (limits or {}).get("go") or {}
+    for name in ("rolling", "weekly", "monthly"):
+        meter = go.get(name) or {}
+        if meter.get("limited") or float(meter.get("percent") or 0) >= threshold:
+            return True
+    return False
+
+
 def classify_failure(error: Any) -> ExecutionFailure:
     """Turn the server's structured error into a stable, hook-friendly shape."""
     code = ""

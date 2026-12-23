@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from opencode._async_client import AsyncOpendcodeClient
-from opencode._async_session import AsyncSession
+from opencode._async_session import AsyncSession, _maybe_failover
 from opencode._errors import NotFoundError, OpencodeError
 from opencode._mcp_bridge import MCPToolBridge
 from opencode._models import SessionMessage
@@ -152,6 +152,20 @@ class AsyncOpendcode:
             await session.use_model(model)
         return session
 
+    async def import_session(
+        self,
+        transcript: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        directory: str | None = None,
+        parent_id: str | None = None,
+    ) -> AsyncSession:
+        """Async version of :meth:`Opencode.import_session`."""
+        raw = await self.client.session_import(
+            transcript, session_id=session_id, directory=directory, parent_id=parent_id
+        )
+        return AsyncSession(self.client, raw.id or "")
+
     async def ask(
         self,
         prompt: str,
@@ -164,6 +178,9 @@ class AsyncOpendcode:
         wait: bool = True,
         poll_timeout: float = 600.0,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         on_event: EventHook | None = None,
         tool_executor: ToolExecutor | None = None,
     ) -> str | OpencodeResponse:
@@ -179,6 +196,9 @@ class AsyncOpendcode:
                 format=format,
                 poll_timeout=poll_timeout,
                 collect=collect,
+                delivery=delivery,
+                failover_model=failover_model,
+                failover_threshold=failover_threshold,
                 on_event=on_event,
                 tool_executor=tool_executor or ToolExecutor(),
             )
@@ -190,6 +210,9 @@ class AsyncOpendcode:
                 format=format,
                 poll_timeout=poll_timeout,
                 collect=collect,
+                delivery=delivery,
+                failover_model=failover_model,
+                failover_threshold=failover_threshold,
                 on_event=on_event,
             )
         if collect:
@@ -205,6 +228,9 @@ class AsyncOpendcode:
         session: AsyncSession | None = None,
         model: str | dict[str, str] | None = None,
         collect: bool = False,
+        delivery: str | None = None,
+        failover_model: str | dict[str, str] | None = None,
+        failover_threshold: float = 90.0,
         on_event: EventHook | None = None,
     ) -> AsyncIterator[str]:
         """Async version of :meth:`Opencode.ask_stream` (``session`` is required)."""
@@ -216,10 +242,11 @@ class AsyncOpendcode:
         async def gen() -> AsyncIterator[Any]:
             if model is not None:
                 await session.use_model(model)
+            await _maybe_failover(client, sid, failover_model, failover_threshold)
             # Subscribe before sending so no events are missed
             stream = await client.event_subscribe()
             try:
-                sent = await client.session_prompt(sid, prompt, files=files)
+                sent = await client.session_prompt(sid, prompt, files=files, delivery=delivery)
                 watch = _PromptWatch(sid, sent.id or "", collect=False, quiet=True)
                 async for line in stream.aiter_lines():
                     event = watch.feed(line)

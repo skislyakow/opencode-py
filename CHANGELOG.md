@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.5.0 (unreleased)
+## 1.6.0 (unreleased)
+
+- feat(session): high-level helpers on `Session` / `AsyncSession` — `export()`, `inbox_items()`, `steer_inbox()`, `cancel_inbox()` and `usage()` returning typed `SessionUsage` (context + account limits + `SessionState`); `Opencode.import_session()` / `AsyncOpendcode.import_session()` pair with `export()` and `resume()`
+- feat(failover): proactive failover via `failover_model=` on `Session.prompt()/ask()`, `Opencode.ask()/ask_stream()` and their async counterparts — checks `usage_limits()` before prompting and switches model when any Go meter is limited or at/above `failover_threshold` (default 90%); `delivery=` is also exposed on these APIs
+- test: 116 unit tests (high-level helpers, import, proactive failover, async variants)
+
+## 1.5.0 (2026-12-23)
 
 - feat(client): complete coverage of all 25 remaining stable upstream endpoints (127 total, 100% of non-experimental API; sync + generated async):
   `session_form_create()`, `mcp_resource_catalog()`, integration connect OAuth/command/external (8 methods),
