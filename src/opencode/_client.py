@@ -736,6 +736,13 @@ class OpencodeClient:
             self._request("GET", f"/api/session/{session_id}/form/{form_id}"),
         )
 
+    def session_form_create(self, session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """``POST /api/session/{id}/form`` — show a form in the session."""
+        return cast(
+            "dict[str, Any]",
+            self._request("POST", f"/api/session/{session_id}/form", json_body=payload),
+        )
+
     def session_inbox_update(self, session_id: str, inbox_id: str, delivery: str) -> None:
         """``PATCH /api/session/{id}/inbox/{inboxID}`` — set delivery (``steer``/``queue``)."""
         self._request(
@@ -914,6 +921,92 @@ class OpencodeClient:
     def integration_connect_key(self, integration_id: str, **kwargs: Any) -> None:
         self._request("POST", f"/api/integration/{integration_id}/connect/key", json_body=kwargs)
 
+    def integration_command_connect(
+        self, integration_id: str, *, method_id: str, label: str | None = None, **params: Any
+    ) -> None:
+        """``POST /api/integration/{id}/connect/command`` — start a CLI connect attempt."""
+        self._request(
+            "POST",
+            f"/api/integration/{integration_id}/connect/command",
+            params=params,
+            json_body=_compact(methodID=method_id, label=label),
+        )
+
+    def integration_command_status(
+        self, integration_id: str, attempt_id: str, **params: Any
+    ) -> dict[str, Any]:
+        """``GET /api/integration/{id}/connect/command/{attemptID}``."""
+        return cast(
+            "dict[str, Any]",
+            self._request(
+                "GET",
+                f"/api/integration/{integration_id}/connect/command/{attempt_id}",
+                params=params,
+            ),
+        )
+
+    def integration_command_cancel(
+        self, integration_id: str, attempt_id: str, **params: Any
+    ) -> None:
+        """``DELETE /api/integration/{id}/connect/command/{attemptID}``."""
+        self._request(
+            "DELETE",
+            f"/api/integration/{integration_id}/connect/command/{attempt_id}",
+            params=params,
+        )
+
+    def integration_connect_external(
+        self, integration_id: str, *, method_id: str, **kwargs: Any
+    ) -> None:
+        """``POST /api/integration/{id}/connect/external`` — external connect flow."""
+        self._request(
+            "POST",
+            f"/api/integration/{integration_id}/connect/external",
+            json_body={"methodID": method_id, **kwargs},
+        )
+
+    def integration_oauth_connect(
+        self, integration_id: str, *, method_id: str, **kwargs: Any
+    ) -> None:
+        """``POST /api/integration/{id}/connect/oauth`` — start an OAuth attempt."""
+        self._request(
+            "POST",
+            f"/api/integration/{integration_id}/connect/oauth",
+            json_body={"methodID": method_id, **kwargs},
+        )
+
+    def integration_oauth_status(
+        self, integration_id: str, attempt_id: str, **params: Any
+    ) -> dict[str, Any]:
+        """``GET /api/integration/{id}/connect/oauth/{attemptID}``."""
+        return cast(
+            "dict[str, Any]",
+            self._request(
+                "GET",
+                f"/api/integration/{integration_id}/connect/oauth/{attempt_id}",
+                params=params,
+            ),
+        )
+
+    def integration_oauth_cancel(self, integration_id: str, attempt_id: str, **params: Any) -> None:
+        """``DELETE /api/integration/{id}/connect/oauth/{attemptID}``."""
+        self._request(
+            "DELETE",
+            f"/api/integration/{integration_id}/connect/oauth/{attempt_id}",
+            params=params,
+        )
+
+    def integration_oauth_complete(
+        self, integration_id: str, attempt_id: str, *, code: str | None = None, **params: Any
+    ) -> None:
+        """``POST /api/integration/{id}/connect/oauth/{attemptID}/complete``."""
+        self._request(
+            "POST",
+            f"/api/integration/{integration_id}/connect/oauth/{attempt_id}/complete",
+            params=params,
+            json_body=_compact(code=code),
+        )
+
     def credential_list(self) -> list[CredentialResponse]:
         return cast(
             "list[CredentialResponse]",
@@ -963,6 +1056,10 @@ class OpencodeClient:
 
     def mcp_disconnect(self, server: str) -> Any:
         return self._request("POST", f"/api/experimental/mcp/{server}/disconnect")
+
+    def mcp_resource_catalog(self, **params: Any) -> dict[str, Any]:
+        """``GET /api/mcp/resource`` — resources/templates of connected MCP servers."""
+        return cast("dict[str, Any]", self._request("GET", "/api/mcp/resource", params=params))
 
     # ------------------------------------------------------------------
     # Permissions & forms (all sessions)
@@ -1115,6 +1212,17 @@ class OpencodeClient:
     def pty_remove(self, pty_id: str) -> None:
         self._request("DELETE", f"/api/pty/{pty_id}")
 
+    def pty_connect(self, pty_id: str, **params: Any) -> bool:
+        """``GET /api/pty/{id}/connect`` — check/attach to a PTY connection."""
+        return cast("bool", self._request("GET", f"/api/pty/{pty_id}/connect", params=params))
+
+    def pty_connect_token(self, pty_id: str, **params: Any) -> dict[str, Any]:
+        """``POST /api/pty/{id}/connect-token`` — issue a PTY connect ticket."""
+        return cast(
+            "dict[str, Any]",
+            self._request("POST", f"/api/pty/{pty_id}/connect-token", params=params),
+        )
+
     def shell_list(self) -> list[ShellResponse]:
         return cast(
             "list[ShellResponse]", self._request("GET", "/api/shell", cast_to=list[ShellResponse])
@@ -1141,6 +1249,77 @@ class OpencodeClient:
 
     def shell_remove(self, shell_id: str) -> None:
         self._request("DELETE", f"/api/shell/{shell_id}")
+
+    # ------------------------------------------------------------------
+    # Plugins, websearch, references, RPC, pairing, debug
+    # ------------------------------------------------------------------
+
+    def plugin_list(self, **params: Any) -> list[dict[str, Any]]:
+        """``GET /api/plugin`` — installed plugins."""
+        return cast("list[dict[str, Any]]", self._request("GET", "/api/plugin", params=params))
+
+    def plugin_gui(self, plugin_id: str, **params: Any) -> dict[str, Any]:
+        """``GET /api/plugin/gui?id=...`` — GUI bundle of a plugin."""
+        return cast(
+            "dict[str, Any]",
+            self._request("GET", "/api/plugin/gui", params={"id": plugin_id, **params}),
+        )
+
+    def plugin_check(self, *, target: str | None = None, **params: Any) -> None:
+        """``POST /api/plugin/check`` — check plugins for updates."""
+        self._request("POST", "/api/plugin/check", params=params, json_body=_compact(target=target))
+
+    def plugin_update(self, targets: list[str], **params: Any) -> None:
+        """``POST /api/plugin/update`` — update the given plugin targets."""
+        self._request("POST", "/api/plugin/update", params=params, json_body={"targets": targets})
+
+    def reference_list(self, **params: Any) -> list[dict[str, Any]]:
+        """``GET /api/reference`` — configured references."""
+        return cast("list[dict[str, Any]]", self._request("GET", "/api/reference", params=params))
+
+    def websearch_providers(self, **params: Any) -> list[dict[str, Any]]:
+        """``GET /api/websearch/provider`` — available web search providers."""
+        return cast(
+            "list[dict[str, Any]]", self._request("GET", "/api/websearch/provider", params=params)
+        )
+
+    def websearch(self, query: str, *, provider_id: str | None = None, **params: Any) -> Any:
+        """``POST /api/websearch`` — run a web search through the server."""
+        return self._request(
+            "POST",
+            "/api/websearch",
+            params=params,
+            json_body=_compact(query=query, providerID=provider_id),
+        )
+
+    def server_pair(self, **kwargs: Any) -> dict[str, Any]:
+        """``POST /api/pair`` — create a pairing code."""
+        return cast("dict[str, Any]", self._request("POST", "/api/pair", json_body=kwargs))
+
+    def server_connect(self, code: str) -> dict[str, Any]:
+        """``GET /auth/connect/{code}`` — exchange a pairing code for a token."""
+        return cast("dict[str, Any]", self._request("GET", f"/auth/connect/{code}"))
+
+    def rpc_call(self, rpc_id: str, method: str, *, input: Any = None, **params: Any) -> Any:
+        """``POST /api/rpc/{rpcID}/{method}`` — generic RPC call."""
+        return self._request(
+            "POST",
+            f"/api/rpc/{rpc_id}/{method}",
+            params=params,
+            json_body=_compact(input=input),
+        )
+
+    def debug_location_list(self) -> Any:
+        """``GET /api/debug/location`` — debug listing of active locations."""
+        return self._request("GET", "/api/debug/location")
+
+    def debug_location_evict(self, **params: Any) -> None:
+        """``DELETE /api/debug/location`` — evict a location from the cache."""
+        self._request("DELETE", "/api/debug/location", params=params)
+
+    def debug_heap_dump(self, **params: Any) -> dict[str, Any]:
+        """``POST /api/debug/heap-dump`` — trigger a server heap dump."""
+        return cast("dict[str, Any]", self._request("POST", "/api/debug/heap-dump", params=params))
 
     # ------------------------------------------------------------------
     # Close

@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.4.0
+**Current version**: 1.5.0
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -125,11 +125,11 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - Session model control — `Session.use_model()` / `AsyncSession.use_model()`, model at `create_session(model=...)`, high-level `model=` and `opencode(keep=True, model=...)` for boundary failover; `v2_api_*` aliases kept for 0.x call sites
 - Ephemeral port — auto-picks free port when `port=None` (default)
 - `scripts/check-upstream.py` — verifies every SDK path against the running server's `/openapi.json`; `--missing` lists upstream operations not covered by the SDK
-- **Upstream catch-up (1.4.0)** — 102 covered operations: inbox steer/cancel, permission get/create/saved update, session view/environment, form get, session export/import, context usage, usage limits, session stats; platform-experimental endpoints (artifacts/blobs, automations, push, machine, space, persistent-pty, voice, generate/*) are intentionally out of scope
+- **Upstream catch-up (1.4–1.5)** — 127 covered operations = **100% of stable endpoints**: session control/export/import/usage, integrations OAuth/command/external, plugins, websearch, references, MCP resource catalog, PTY connect, pairing/RPC, debug; remaining 87 `/api/experimental/*` platform endpoints (artifacts/blobs, automations, push, machine, space, persistent-pty, voice, generate/*) are intentionally out of scope
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 109 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, session resume and upstream catch-up methods); live smoke: `python examples/live/test_live_v2.py`
+- 111 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, session resume and full stable API coverage); live smoke: `python examples/live/test_live_v2.py`
 - **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup

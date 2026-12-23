@@ -1,6 +1,15 @@
 # Changelog
 
-## 1.4.0 (unreleased)
+## 1.5.0 (unreleased)
+
+- feat(client): complete coverage of all 25 remaining stable upstream endpoints (127 total, 100% of non-experimental API; sync + generated async):
+  `session_form_create()`, `mcp_resource_catalog()`, integration connect OAuth/command/external (8 methods),
+  `pty_connect()` / `pty_connect_token()`, `plugin_list()` / `plugin_gui()` / `plugin_check()` / `plugin_update()`,
+  `reference_list()`, `websearch_providers()` / `websearch()`, `server_pair()` / `server_connect()`,
+  `rpc_call()`, `debug_location_list()` / `debug_location_evict()` / `debug_heap_dump()`
+- test: 111 unit tests (all new endpoints + generated async variants)
+
+## 1.4.0 (2026-12-23)
 
 - feat(client): catch up with upstream v2 session control and usage API (sync + generated async):
   `session_inbox_update()` / `session_inbox_cancel()`, `session_permission_get()` /
