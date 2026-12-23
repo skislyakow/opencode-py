@@ -416,6 +416,10 @@ with Opencode() as ai:
 model when resuming. An unknown id raises `OpencodeError`. See
 `examples/resume.py` for a complete round-trip.
 
+For moving transcripts between machines, the low-level client also exposes
+`session_export()` / `session_import()` (pass `session_id=` to import as a copy),
+plus `session_context_usage()`, `usage_limits()` and `session_stats()`.
+
 ### Tools and permissions
 
 Tools (`shell`, `write`, `edit`, `read`, ...) run **on the opencode server**.

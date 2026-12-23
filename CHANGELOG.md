@@ -1,6 +1,17 @@
 # Changelog
 
-## 1.3.0 (unreleased)
+## 1.4.0 (unreleased)
+
+- feat(client): catch up with upstream v2 session control and usage API (sync + generated async):
+  `session_inbox_update()` / `session_inbox_cancel()`, `session_permission_get()` /
+  `session_permission_create()`, `permission_saved_update()`, `session_view()`,
+  `session_environment()`, `session_form_get()`, `session_export()` /
+  `session_import()` (with `session_id=` to import as a copy),
+  `session_context_usage()`, `usage_limits()`, `session_stats()`
+- feat(scripts): `python scripts/check-upstream.py --missing` lists upstream operations not covered by the SDK (stable vs experimental)
+- test: 109 unit tests (MockTransport coverage for all new methods and generated async variants)
+
+## 1.3.0 (2026-12-23)
 
 - feat(session): `Opencode.resume(session_id)` and `AsyncOpendcode.resume()` reattach to an existing session — persisted by the opencode server, so the conversation survives process and server restarts; state (agent/model/provider) is seeded from `session_get()`, `model=` switches the model, unknown ids raise `OpencodeError`
 - docs: "Resuming a session" in both READMEs and `examples/resume.py` (save the id, continue in the next run)

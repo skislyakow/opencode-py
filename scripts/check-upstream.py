@@ -57,6 +57,9 @@ def normalize(path: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--spec", help="spec file path or URL (default: local opencode)")
+    parser.add_argument(
+        "--missing", action="store_true", help="list upstream operations not covered by the SDK"
+    )
     args = parser.parse_args()
 
     spec = load_spec(args.spec)
@@ -70,6 +73,21 @@ def main() -> int:
         for method in ops
     }
     used = sorted({(m, normalize(p)) for m, p in CALL.findall(CLIENT.read_text())})
+    if args.missing:
+        uncovered = sorted(available - set(used))
+        stable = [(m, p) for m, p in uncovered if "/experimental/" not in p]
+        experimental = [(m, p) for m, p in uncovered if "/experimental/" in p]
+        print(f"  SDK calls {len(used)} endpoints; spec has {len(available)} operations")
+        print(
+            f"\n=== NOT COVERED BY SDK: {len(uncovered)} "
+            f"({len(stable)} stable, {len(experimental)} experimental) ==="
+        )
+        for title, rows in (("stable", stable), ("experimental", experimental)):
+            print(f"\n-- {title} --")
+            for method, path in rows:
+                print(f"  {method} {path}")
+        return 0
+
     missing = [(m, p) for m, p in used if (m, p) not in available]
 
     print(f"  SDK calls {len(used)} endpoints; spec has {len(available)} operations")

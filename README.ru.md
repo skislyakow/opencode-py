@@ -391,6 +391,10 @@ with Opencode() as ai:
 переключить модель при возобновлении. Неизвестный ID вызывает `OpencodeError`.
 Полный пример — `examples/resume.py`.
 
+Для переноса истории между машинами в низкоуровневом клиенте есть
+`session_export()` / `session_import()` (`session_id=` импортирует как копию),
+а также `session_context_usage()`, `usage_limits()` и `session_stats()`.
+
 ### Инструменты и разрешения
 
 Инструменты (`shell`, `write`, `edit`, `read`, ...) выполняются **на сервере

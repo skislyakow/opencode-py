@@ -729,6 +729,120 @@ class OpencodeClient:
     def session_form_cancel(self, session_id: str, form_id: str) -> None:
         self._request("DELETE", f"/api/session/{session_id}/form/{form_id}")
 
+    def session_form_get(self, session_id: str, form_id: str) -> dict[str, Any]:
+        """``GET /api/session/{id}/form/{formID}`` — full form details."""
+        return cast(
+            "dict[str, Any]",
+            self._request("GET", f"/api/session/{session_id}/form/{form_id}"),
+        )
+
+    def session_inbox_update(self, session_id: str, inbox_id: str, delivery: str) -> None:
+        """``PATCH /api/session/{id}/inbox/{inboxID}`` — set delivery (``steer``/``queue``)."""
+        self._request(
+            "PATCH",
+            f"/api/session/{session_id}/inbox/{inbox_id}",
+            json_body={"delivery": delivery},
+        )
+
+    def session_inbox_cancel(self, session_id: str, inbox_id: str) -> None:
+        """``DELETE /api/session/{id}/inbox/{inboxID}`` — cancel a pending inbox item."""
+        self._request("DELETE", f"/api/session/{session_id}/inbox/{inbox_id}")
+
+    def session_permission_get(self, session_id: str, request_id: str) -> dict[str, Any]:
+        """``GET /api/session/{id}/permission/{requestID}`` — one permission request."""
+        return cast(
+            "dict[str, Any]",
+            self._request("GET", f"/api/session/{session_id}/permission/{request_id}"),
+        )
+
+    def session_permission_create(
+        self, session_id: str, *, action: str, resources: list[str], **kwargs: Any
+    ) -> dict[str, Any]:
+        """``POST /api/session/{id}/permission`` — evaluate/create a permission request."""
+        return cast(
+            "dict[str, Any]",
+            self._request(
+                "POST",
+                f"/api/session/{session_id}/permission",
+                json_body=_compact(action=action, resources=resources, **kwargs),
+            ),
+        )
+
+    def session_view(self, session_id: str, *, idle: float) -> None:
+        """``POST /api/session/{id}/view`` — report that the UI viewed the session."""
+        self._request("POST", f"/api/session/{session_id}/view", json_body={"idle": idle})
+
+    def session_environment(self, session_id: str, variables: dict[str, str]) -> None:
+        """``PUT /api/session/{id}/environment`` — set session environment variables."""
+        self._request(
+            "PUT",
+            f"/api/session/{session_id}/environment",
+            json_body={"variables": variables},
+        )
+
+    def session_export(self, session_id: str, *, sanitize: bool | None = None) -> dict[str, Any]:
+        """Experimental: ``GET /api/experimental/session/{id}/export`` — transcript."""
+        return cast(
+            "dict[str, Any]",
+            self._request(
+                "GET",
+                f"/api/experimental/session/{session_id}/export",
+                params=_compact(sanitize=sanitize),
+            ),
+        )
+
+    def session_import(
+        self,
+        transcript: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        directory: str | None = None,
+        parent_id: str | None = None,
+    ) -> SessionResponse:
+        """Experimental: ``POST /api/experimental/session/import`` — import a transcript.
+
+        The transcript's ``info.id`` is preserved unless ``session_id`` is given;
+        importing an id that already exists on the server returns 409. Pass a
+        fresh ``session_id`` to import as a copy.
+        """
+        body = dict(transcript)
+        if session_id:
+            body["info"] = {**(body.get("info") or {}), "id": session_id}
+        target = directory or self.directory
+        if target:
+            body["location"] = {"directory": target}
+        if parent_id:
+            body["parentID"] = parent_id
+        return cast(
+            SessionResponse,
+            self._request(
+                "POST", "/api/experimental/session/import", json_body=body, cast_to=SessionResponse
+            ),
+        )
+
+    def session_context_usage(self, session_id: str, **params: Any) -> dict[str, Any]:
+        """Experimental: ``GET /api/experimental/session/{id}/context/usage``."""
+        return cast(
+            "dict[str, Any]",
+            self._request(
+                "GET", f"/api/experimental/session/{session_id}/context/usage", params=params
+            ),
+        )
+
+    def session_stats(self, **params: Any) -> dict[str, Any]:
+        """Experimental: ``GET /api/experimental/session/stats`` — aggregate usage."""
+        return cast(
+            "dict[str, Any]",
+            self._request("GET", "/api/experimental/session/stats", params=params),
+        )
+
+    def usage_limits(self, **params: Any) -> dict[str, Any] | None:
+        """Experimental: ``GET /api/experimental/usage/limits`` — Go/Console budgets."""
+        return cast(
+            "dict[str, Any] | None",
+            self._request("GET", "/api/experimental/usage/limits", params=params),
+        )
+
     # ------------------------------------------------------------------
     # Models, providers, agents
     # ------------------------------------------------------------------
@@ -864,6 +978,13 @@ class OpencodeClient:
 
     def permission_saved_list(self) -> list[dict[str, Any]]:
         return cast("list[dict[str, Any]]", self._request("GET", "/api/permission/saved"))
+
+    def permission_saved_update(self, permission_id: str, **kwargs: Any) -> dict[str, Any]:
+        """``PATCH /api/permission/saved/{id}`` — update action/resource of a saved rule."""
+        return cast(
+            "dict[str, Any]",
+            self._request("PATCH", f"/api/permission/saved/{permission_id}", json_body=kwargs),
+        )
 
     def permission_saved_remove(self, permission_id: str) -> None:
         self._request("DELETE", f"/api/permission/saved/{permission_id}")
