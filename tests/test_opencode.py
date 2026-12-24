@@ -8,8 +8,8 @@ import httpx
 import pytest
 
 from opencode import (
-    AsyncOpendcode,
-    AsyncOpendcodeClient,
+    AsyncOpencode,
+    AsyncOpencodeClient,
     AsyncSession,
     Opencode,
     OpencodeClient,
@@ -20,8 +20,8 @@ from opencode import (
 )
 from opencode._models import AssistantMessage, SessionMessage
 from opencode._opencode import _extract_text, _opencode_state, _resolve_model, opencode
-from opencode._response_models import AsyncStreamResult, OpencodeResponse, StreamResult
 from opencode._session import Session, _build_reply
+from opencode.models import AsyncStreamResult, OpencodeResponse, StreamResult
 
 SID = "ses_1"
 PROMPT_ID = "msg_u"
@@ -106,7 +106,7 @@ def _session(server: FakeServer) -> Session:
 
 
 def _async_session(server: FakeServer) -> AsyncSession:
-    client = AsyncOpendcodeClient(
+    client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(server)),
     )
@@ -350,8 +350,8 @@ def test_ask_stream_collect_returns_stream_result() -> None:
 @pytest.mark.asyncio
 async def test_async_ask_stream_collect() -> None:
     server = FakeServer(TURN)
-    ai = AsyncOpendcode(model="opencode/big-pickle")
-    ai._client = AsyncOpendcodeClient(
+    ai = AsyncOpencode(model="opencode/big-pickle")
+    ai._client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(server)),
     )
@@ -365,8 +365,8 @@ async def test_async_ask_stream_collect() -> None:
 
 @pytest.mark.asyncio
 async def test_async_ask_stream_plain() -> None:
-    ai = AsyncOpendcode()
-    ai._client = AsyncOpendcodeClient(
+    ai = AsyncOpencode()
+    ai._client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(FakeServer(TURN))),
     )

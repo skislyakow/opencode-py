@@ -4,7 +4,7 @@ import inspect
 import time
 from typing import Any, cast
 
-from opencode._async_client import AsyncOpendcodeClient
+from opencode._async_client import AsyncOpencodeClient
 from opencode._client import model_ref
 from opencode._errors import APITimeoutError, OpencodeError
 from opencode._models import SessionMessage
@@ -28,7 +28,7 @@ from opencode._tools import ToolExecutor
 
 
 async def _maybe_failover(
-    client: AsyncOpendcodeClient,
+    client: AsyncOpencodeClient,
     session_id: str,
     failover_model: str | dict[str, str] | None,
     threshold: float,
@@ -45,7 +45,7 @@ async def _maybe_failover(
 
 
 class AsyncSession:
-    def __init__(self, client: AsyncOpendcodeClient, session_id: str):
+    def __init__(self, client: AsyncOpencodeClient, session_id: str):
         self._client = client
         self.id = session_id
         self._state = SessionState(session_id=session_id)

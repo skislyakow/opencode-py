@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from opencode import (
-    AsyncOpendcodeClient,
+    AsyncOpencodeClient,
     AsyncSession,
     OpencodeClient,
     Session,
@@ -134,7 +134,7 @@ def test_v2_aliases_emit_deprecation_warnings() -> None:
 
 @pytest.mark.asyncio
 async def test_async_v2_aliases_emit_deprecation_warnings() -> None:
-    client = AsyncOpendcodeClient(
+    client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(_alias_handler)),
     )
@@ -180,7 +180,7 @@ async def test_async_use_model_and_deprecated_alias() -> None:
             seen["body"] = json.loads(request.content)
         return httpx.Response(200, json={"data": {}})
 
-    client = AsyncOpendcodeClient(
+    client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )

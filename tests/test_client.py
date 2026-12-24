@@ -9,7 +9,7 @@ import pytest
 
 from opencode import APIError, AuthenticationError, OpencodeClient
 from opencode._client import model_ref
-from opencode._response_models import (
+from opencode.models import (
     FileSystemEntry,
     PageResponse,
     PromptResponse,

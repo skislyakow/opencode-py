@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 from opencode import (
-    AsyncOpendcode,
-    AsyncOpendcodeClient,
+    AsyncOpencode,
+    AsyncOpencodeClient,
     Opencode,
     OpencodeClient,
 )
@@ -119,8 +119,8 @@ def test_import_session_sync() -> None:
 @pytest.mark.asyncio
 async def test_async_high_level_helpers_and_failover() -> None:
     seen: list[tuple[str, str, Any]] = []
-    ai = AsyncOpendcode()
-    ai._client = AsyncOpendcodeClient(
+    ai = AsyncOpencode()
+    ai._client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(_handler(seen, percent=95.0))),
     )

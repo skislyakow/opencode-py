@@ -7,8 +7,8 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from opencode import APIError, AsyncOpendcodeClient, AuthenticationError
-from opencode._response_models import (
+from opencode import APIError, AsyncOpencodeClient, AuthenticationError
+from opencode.models import (
     FileSystemEntry,
     PageResponse,
     PromptResponse,
@@ -21,8 +21,8 @@ Handler = Callable[[httpx.Request], httpx.Response]
 _INFO = {"version": "2.3.2", "pid": 1, "urls": [], "paths": {}}
 
 
-def _client(handler: Handler, **kwargs: object) -> AsyncOpendcodeClient:
-    return AsyncOpendcodeClient(
+def _client(handler: Handler, **kwargs: object) -> AsyncOpencodeClient:
+    return AsyncOpencodeClient(
         base_url="http://localhost:9999",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         **kwargs,  # type: ignore[arg-type]
@@ -36,7 +36,7 @@ def _json(data: object, status: int = 200, **kwargs: object) -> Handler:
 @pytest.mark.asyncio
 async def test_create_client_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENCODE_SERVER_PASSWORD", raising=False)
-    client = AsyncOpendcodeClient()
+    client = AsyncOpencodeClient()
     assert client.base_url == "http://127.0.0.1:4096"
     assert client.directory is None
     assert client.password is None
@@ -68,7 +68,7 @@ async def test_health_error() -> None:
 
 @pytest.mark.asyncio
 async def test_merge_params_directory() -> None:
-    client = AsyncOpendcodeClient(base_url="http://localhost:9999", directory="/proj")
+    client = AsyncOpencodeClient(base_url="http://localhost:9999", directory="/proj")
     assert client._merge_params({}) == {"location[directory]": "/proj"}
 
 
@@ -136,7 +136,7 @@ async def test_event_subscribe_error_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_close() -> None:
-    client = AsyncOpendcodeClient()
+    client = AsyncOpencodeClient()
     await client.close()
 
 

@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, cast
 
-from opencode._async_client import AsyncOpendcodeClient
+from opencode._async_client import AsyncOpencodeClient
 from opencode._async_session import AsyncSession, _maybe_failover
 from opencode._errors import NotFoundError, OpencodeError
 from opencode._mcp_bridge import MCPToolBridge
@@ -21,7 +21,7 @@ from opencode._tools import ToolExecutor
 _async_opencode_state: dict[str, Any] = {}
 
 
-class AsyncOpendcode:
+class AsyncOpencode:
     def __init__(
         self,
         *,
@@ -54,13 +54,13 @@ class AsyncOpendcode:
         self._mcp_servers = mcp_servers or {}
 
         self._server: OpencodeServer | None = None
-        self._client: AsyncOpendcodeClient | None = None
+        self._client: AsyncOpencodeClient | None = None
 
     # ------------------------------------------------------------------
     # Async context manager
     # ------------------------------------------------------------------
 
-    async def __aenter__(self) -> AsyncOpendcode:
+    async def __aenter__(self) -> AsyncOpencode:
         self.start()
         await self.register_mcp_servers()
         return self
@@ -88,7 +88,7 @@ class AsyncOpendcode:
             models_url=self._models_url,
             disable_models_fetch=self._disable_models_fetch,
         )
-        client = AsyncOpendcodeClient(
+        client = AsyncOpencodeClient(
             base_url=server.url,
             directory=self._directory,
             password=server.password,
@@ -101,7 +101,7 @@ class AsyncOpendcode:
     async def register_mcp_servers(self) -> None:
         """Register in-process bridges with the running async server.
 
-        Called automatically by ``async with AsyncOpendcode(...)``. Call it
+        Called automatically by ``async with AsyncOpencode(...)``. Call it
         manually after :meth:`start` when not using the context manager.
         """
         assert self._client is not None
@@ -119,7 +119,7 @@ class AsyncOpendcode:
             bridge.stop()
 
     @property
-    def client(self) -> AsyncOpendcodeClient:
+    def client(self) -> AsyncOpencodeClient:
         assert self._client is not None
         return self._client
 
@@ -301,7 +301,7 @@ async def async_opencode(
     if not state:
         cfg = dict(config or {})
         resolved_agent = agent or ("build" if auto_tools else None)
-        ai = AsyncOpendcode(
+        ai = AsyncOpencode(
             port=port,
             directory=directory,
             config=cfg or None,
@@ -348,3 +348,14 @@ async def async_opencode(
         await ai.close()
         state.clear()
     return _extract_text(cast("SessionMessage", msg))
+
+
+def __getattr__(name: str) -> Any:
+    if name == "AsyncOpendcode":
+        warnings.warn(
+            "AsyncOpendcode is deprecated (typo); use AsyncOpencode instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return AsyncOpencode
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

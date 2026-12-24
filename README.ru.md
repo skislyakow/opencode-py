@@ -110,12 +110,12 @@ OpenCode не сообщает «остаток квоты», поэтому п�
 поэтому Textual может показать модальное окно вместо блокирующего `input()`:
 
 ```python
-from opencode import AsyncOpendcode, ToolExecutor
+from opencode import AsyncOpencode, ToolExecutor
 
 async def confirm(action, request):
     return await app.ask_permission(action, request)  # once/always/reject или bool
 
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()
     await session.ask("Запусти тесты", tool_executor=ToolExecutor(confirm=confirm))
 ```
@@ -168,7 +168,7 @@ with Opencode(
 ```
 
 Параметры `models_path`, `models_url` и `disable_models_fetch` доступны также
-в `AsyncOpendcode` и `create_opencode_server()`. Явно включить обновление каталога
+в `AsyncOpencode` и `create_opencode_server()`. Явно включить обновление каталога
 можно через `disable_models_fetch=False`.
 
 ## CLI
@@ -253,7 +253,7 @@ with Opencode() as ai:
 #### Ответ с сырыми событиями (`collect`)
 
 Все высокоуровневые методы принимают `collect=True` и возвращают
-датакласс `OpendcodeResponse` с текстом ответа и сырыми SSE событиями:
+датакласс `OpencodeResponse` с текстом ответа и сырыми SSE событиями:
 
 ```python
 from opencode import opencode, OpencodeResponse
@@ -283,7 +283,7 @@ with Opencode() as ai:
 типизированных Pydantic-моделей через `parse_stream_event()`:
 
 ```python
-from opencode._stream_events import SessionTextDeltaProps, parse_stream_event
+from opencode.events import SessionTextDeltaProps, parse_stream_event
 
 with Opencode() as ai:
     session = ai.create_session()
@@ -390,7 +390,7 @@ with Opencode() as ai:
     print(session.prompt("Как меня зовут?"))
 ```
 
-`AsyncOpendcode.resume()` — асинхронный аналог; параметр `model=` позволяет
+`AsyncOpencode.resume()` — асинхронный аналог; параметр `model=` позволяет
 переключить модель при возобновлении. Неизвестный ID вызывает `OpencodeError`.
 Полный пример — `examples/resume.py`.
 
@@ -490,9 +490,9 @@ info = client.health()   # GET /api/info -> ServerInfoResponse
 ```
 
 ```python
-from opencode import AsyncOpendcodeClient
+from opencode import AsyncOpencodeClient
 
-async with AsyncOpendcodeClient(base_url="http://127.0.0.1:4096", password="...") as client:
+async with AsyncOpencodeClient(base_url="http://127.0.0.1:4096", password="...") as client:
     info = await client.health()
 ```
 
@@ -679,7 +679,7 @@ server.close()  # убивает подпроцесс
 
 ## Справочник конфигурации
 
-Все параметры `Opendcode()` / `AsyncOpendcode()`:
+Все параметры `Opencode()` / `AsyncOpencode()`:
 
 | Параметр | По умолчанию | Описание |
 |----------|-------------|----------|
@@ -700,10 +700,10 @@ server.close()  # убивает подпроцесс
 
 ```python
 import asyncio
-from opencode import AsyncOpendcode
+from opencode import AsyncOpencode
 
 async def main():
-    async with AsyncOpendcode() as ai:
+    async with AsyncOpencode() as ai:
         answer = await ai.ask("Explain async/await in Python")
         print(answer)
 
@@ -713,7 +713,7 @@ asyncio.run(main())
 ### Async streaming
 
 ```python
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()   # async ask_stream требует сессию
     async for chunk in ai.ask_stream("Write a poem", session=session):
         print(chunk, end="")
@@ -722,7 +722,7 @@ async with AsyncOpendcode() as ai:
 Асинхронный стриминг тоже поддерживает `collect`:
 
 ```python
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()
     stream = ai.ask_stream("Write a poem", session=session, collect=True)
     async for chunk in stream:
@@ -734,7 +734,7 @@ async with AsyncOpendcode() as ai:
 ### Async диалоги
 
 ```python
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()
     msg1 = await session.prompt("Suggest a project name")
     msg2 = await session.prompt("Now write a tagline for it")
@@ -743,9 +743,9 @@ async with AsyncOpendcode() as ai:
 ### Async низкоуровневый клиент
 
 ```python
-from opencode import AsyncOpendcodeClient
+from opencode import AsyncOpencodeClient
 
-async with AsyncOpendcodeClient() as client:
+async with AsyncOpencodeClient() as client:
     health = await client.health()
     print(health.version)  # типизированная Pydantic модель
 ```
@@ -795,7 +795,7 @@ stream = ai.ask_stream("Hello", collect=True)
 ### Pydantic response модели
 
 ```python
-from opencode._response_models import ServerInfoResponse, SessionResponse, PageResponse
+from opencode.models import ServerInfoResponse, SessionResponse, PageResponse
 
 # Сгенерированы из /openapi.json сервера; все поля опциональны, лишние сохраняются.
 # Это классы BaseModel с методами:

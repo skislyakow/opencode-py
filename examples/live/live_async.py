@@ -3,11 +3,11 @@ import atexit
 import sys
 from typing import cast
 
-from opencode._async_opencode import AsyncOpendcode
+from opencode import AsyncOpencode
 from opencode._models import SessionMessage
 from opencode._opencode import _extract_text, _resolve_model
 
-_ai: AsyncOpendcode | None = None
+_ai: AsyncOpencode | None = None
 _pid: int | None = None
 
 
@@ -29,7 +29,7 @@ atexit.register(_cleanup)
 async def main() -> None:
     global _ai, _pid
 
-    _ai = AsyncOpendcode(port=4096)
+    _ai = AsyncOpencode(port=4096)
     _ai.start()
     _pid = _ai.server.pid
     print(f"[server started] PID {_pid}", file=sys.stderr)

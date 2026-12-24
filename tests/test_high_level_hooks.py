@@ -63,7 +63,7 @@ async def test_async_opencode_forwards_hooks_and_bridge() -> None:
     hook = MagicMock()
     executor = ToolExecutor()
 
-    with patch("opencode._async_opencode.AsyncOpendcode") as cls:
+    with patch("opencode._async_opencode.AsyncOpencode") as cls:
         ai = cls.return_value
         ai.create_session = AsyncMock(return_value=session)
         ai.register_mcp_servers = AsyncMock()

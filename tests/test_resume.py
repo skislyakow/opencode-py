@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from opencode import AsyncOpendcode, AsyncOpendcodeClient, Opencode, OpencodeClient, OpencodeError
+from opencode import AsyncOpencode, AsyncOpencodeClient, Opencode, OpencodeClient, OpencodeError
 
 SID = "ses_1"
 INFO = {
@@ -68,8 +68,8 @@ def test_resume_can_switch_model() -> None:
 
 @pytest.mark.asyncio
 async def test_async_resume_seeds_state_and_reports_missing() -> None:
-    ai = AsyncOpendcode()
-    ai._client = AsyncOpendcodeClient(
+    ai = AsyncOpencode()
+    ai._client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(_handler({}))),
     )
@@ -77,7 +77,7 @@ async def test_async_resume_seeds_state_and_reports_missing() -> None:
     assert session.id == SID
     assert session._state.model == "big-pickle"
 
-    ai._client = AsyncOpendcodeClient(
+    ai._client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(_handler({}, found=False))),
     )

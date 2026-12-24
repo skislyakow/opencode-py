@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from opencode import AsyncOpendcode, BinaryNotFoundError, Opencode, opencode
+from opencode import AsyncOpencode, BinaryNotFoundError, Opencode, opencode
 from opencode._async_opencode import _async_opencode_state
 from opencode._binary import ensure_opencode
 from opencode._opencode import _opencode_state
@@ -106,6 +106,6 @@ def test_high_level_apis_pass_catalog_options() -> None:
         create.return_value.url = "http://127.0.0.1:4096"
         create.return_value.password = "secret"
         create.return_value.username = "opencode"
-        AsyncOpendcode(**options).start()
+        AsyncOpencode(**options).start()
     assert create.call_args.kwargs["models_path"] == "/cache/models.json"
     assert create.call_args.kwargs["disable_models_fetch"] is True

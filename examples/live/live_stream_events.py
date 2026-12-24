@@ -10,7 +10,7 @@ Pydantic models (StreamEvent, SessionTextDeltaProps, ...).
 import sys
 
 from opencode import Opencode
-from opencode._stream_events import (
+from opencode.events import (
     SessionExecutionFailedProps,
     SessionTextDeltaProps,
     SessionToolInputStartedProps,

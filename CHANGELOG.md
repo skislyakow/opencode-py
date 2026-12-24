@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.6.1 (unreleased)
+## 1.6.2 (unreleased)
+
+- refactor(api): fix class-name typos — `AsyncOpencode`, `AsyncOpencodeClient`, `OpencodeResponse` are now canonical; `AsyncOpendcode`, `AsyncOpendcodeClient` and `OpendcodeResponse` remain as deprecated aliases emitting `DeprecationWarning` on access
+- feat(api): public re-export modules `opencode.models` (all response Pydantic models + result wrappers) and `opencode.events` (`StreamEvent`, tool-event helpers, parsers and all `*Props` models)
+- docs: use canonical names and public imports in both READMEs, `AGENTS.md`, `examples/` and scripts
+
+## 1.6.1 (2026-12-24)
 
 - docs(examples): refresh `examples/README.md` with full script list and a feature index; fix stale «17 tests» label in `examples/live/test_all.py` and use the active interpreter; add `examples/features.py` showcasing resume, export/import, usage, inbox/failover and offline mode; link the examples catalog from both READMEs
 

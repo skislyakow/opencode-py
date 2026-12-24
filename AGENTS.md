@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.6.1
+**Current version**: 1.6.2
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -25,10 +25,12 @@ opencode-py/
 ├── src/opencode/
 │   ├── __init__.py            # Public API exports, calls setup_logging()
 │   ├── __main__.py            # python -m opencode "question"
+│   ├── models.py              # Public re-exports of response Pydantic models
+│   ├── events.py              # Public re-exports of typed SSE events and helpers
 │   ├── _opencode.py           # Opencode class + opencode() convenience fn
-│   ├── _async_opencode.py     # AsyncOpendcode class + async_opencode()
+│   ├── _async_opencode.py     # AsyncOpencode class + async_opencode()
 │   ├── _client.py             # OpencodeClient — sync REST (typed models, retry)
-│   ├── _async_client.py       # AsyncOpendcodeClient — async REST (typed models, retry)
+│   ├── _async_client.py       # AsyncOpencodeClient — async REST (typed models, retry)
 │   ├── _server.py             # OpencodeServer — subprocess lifecycle
 │   ├── _session.py            # Session — sync conversation management
 │   ├── _async_session.py      # AsyncSession — async conversation management
@@ -119,8 +121,8 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `opencode(prompt, auto_tools=True)` — agentic tool execution (bash, write, edit, read, glob, grep) with permission system
 - `async_opencode(prompt, keep=True)` — async version of `opencode()`
 - Structured output — not available in the v2 API; `format=` raises `OpencodeError`
-- Async full support — `AsyncOpendcode`, `AsyncOpendcodeClient`, `AsyncSession`
-- Streaming — `ask_stream()` (sync + async) via `GET /api/event`, typed event models (`_stream_events.py`, ~100 v2 types generated from `/openapi.json`), `collect=True` via `StreamResult`/`AsyncStreamResult`
+- Async full support — `AsyncOpencode`, `AsyncOpencodeClient`, `AsyncSession`
+- Streaming — `ask_stream()` (sync + async) via `GET /api/event`, typed event models (`opencode.events`, ~100 v2 types generated from `/openapi.json`), `collect=True` via `StreamResult`/`AsyncStreamResult`
 - Session prompt via SSE — `Session.prompt()` sends `POST /api/session/{id}/prompt` and follows `session.execution.*`; `OpencodeError` on execution failure; `wait=False` returns the queued user message
 - Typed events — `StreamEvent.properties` + `.session_id`/`.location`/`.created`; `ToolCallEvent`/`ToolResultEvent` and `iter_tool_events()` for TUI panels
 - Session model control — `Session.use_model()` / `AsyncSession.use_model()`, model at `create_session(model=...)`, high-level `model=` and `opencode(keep=True, model=...)` for boundary failover; `v2_api_*` aliases kept for 0.x call sites
@@ -130,7 +132,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 116 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, session resume, full stable API and proactive failover); live smoke: `python examples/live/test_live_v2.py`
+- 127 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, public API surface, session resume, full stable API and proactive failover); live smoke: `python examples/live/test_live_v2.py`
 - **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
@@ -142,8 +144,8 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - **`copy()`/`with_options()`** — immutable client cloning with overrides
 - **Failover-ready sessions** — `on_event` hook, normalized `SessionState` / `ExecutionFailure`, `Session.status()`; async permission callbacks; `on_event`/`tool_executor`/`mcp_servers` also available on high-level `ask`/`ask_stream`/`opencode()` APIs
 - **MCP bridge** — `MCPToolBridge` exposes Python callables as standard MCP JSON-RPC tools; `dispatch()` is transport-independent, handlers may be async, `config_overrides` tunes the remote config; neutral naming, no app-specific API
-- **Offline mode** — `offline=True` blocks binary download, disables server self-update and model-catalog fetch (`OPENCODE_DISABLE_MODELS_FETCH=1`); `models_path` / `models_url` / `disable_models_fetch` on `create_opencode_server()`, `Opencode()` and `AsyncOpendcode()` seed the catalog from a local file or internal mirror
-- **Session resume** — `Opencode.resume(session_id)` / `AsyncOpendcode.resume()` reattach to a persisted session (survives process and server restarts), seed `SessionState` from `session_get()` and optionally switch the model; `examples/resume.py` shows the round-trip
+- **Offline mode** — `offline=True` blocks binary download, disables server self-update and model-catalog fetch (`OPENCODE_DISABLE_MODELS_FETCH=1`); `models_path` / `models_url` / `disable_models_fetch` on `create_opencode_server()`, `Opencode()` and `AsyncOpencode()` seed the catalog from a local file or internal mirror
+- **Session resume** — `Opencode.resume(session_id)` / `AsyncOpencode.resume()` reattach to a persisted session (survives process and server restarts), seed `SessionState` from `session_get()` and optionally switch the model; `examples/resume.py` shows the round-trip
 - **High-level session control and proactive failover** — `Session.export()` / `Opencode.import_session()`, `inbox_items()` / `steer_inbox()` / `cancel_inbox()`, `Session.usage()` (`SessionUsage` = context + limits + state), `delivery=` and `failover_model=` (switch model before prompting when Go usage meters reach `failover_threshold`, default 90%)
 
 ### Known issues to fix
@@ -191,7 +193,7 @@ When `keep=True`, state is reused across calls (same session, same server).
 Switches the session model when a new `model=` is passed; warns if config changed. Clean up with `atexit` in scripts.
 
 ### async_opencode() — async convenience function
-Identical to `opencode()` but uses `AsyncOpendcode` and `await`.
+Identical to `opencode()` but uses `AsyncOpencode` and `await`.
 Module-level `_async_opencode_state` for server/session reuse.
 ```python
 r1 = await async_opencode("hello", keep=True)
@@ -336,7 +338,7 @@ covers most of that; `default_headers`/`default_query` — covered by
 - Prefer httpx over urllib/requests (HTTP client), except for `_binary.py` which uses `urllib.request` for download (stdlib, no extra deps)
 - Method naming: snake_case, category prefix (e.g., `v2_session_*`, `file_*`, `config_*`)
 - Type hints everywhere
-- Avoid `Any` where possible — use Pydantic models from `_response_models.py`
+- Avoid `Any` where possible — use Pydantic models from `opencode.models` (public re-export of `_response_models.py`)
 
 ## Commit Convention
 

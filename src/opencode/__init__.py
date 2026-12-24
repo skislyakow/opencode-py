@@ -1,5 +1,10 @@
-from opencode._async_client import AsyncOpendcodeClient
-from opencode._async_opencode import AsyncOpendcode, async_opencode
+from __future__ import annotations
+
+import warnings
+from typing import TYPE_CHECKING, Any
+
+from opencode._async_client import AsyncOpencodeClient
+from opencode._async_opencode import AsyncOpencode, async_opencode
 from opencode._async_session import AsyncSession
 from opencode._client import OpencodeClient
 from opencode._errors import (
@@ -71,6 +76,18 @@ try:
 except:  # noqa: E722
     __version__ = "0.0.0"
 
+if TYPE_CHECKING:
+    # Legacy misspelled names kept for type checkers; runtime resolves via __getattr__.
+    AsyncOpendcode = AsyncOpencode
+    AsyncOpendcodeClient = AsyncOpencodeClient
+    OpendcodeResponse = OpencodeResponse
+
+_DEPRECATED_NAMES = {
+    "AsyncOpendcode": ("AsyncOpencode", AsyncOpencode),
+    "AsyncOpendcodeClient": ("AsyncOpencodeClient", AsyncOpencodeClient),
+    "OpendcodeResponse": ("OpencodeResponse", OpencodeResponse),
+}
+
 __all__ = [
     "AsyncStreamResult",
     "StreamResult",
@@ -86,6 +103,8 @@ __all__ = [
     "AssistantMessageTool",
     "AsyncOpendcode",
     "AsyncOpendcodeClient",
+    "AsyncOpencode",
+    "AsyncOpencodeClient",
     "AsyncSession",
     "async_opencode",
     "BadRequestError",
@@ -98,6 +117,7 @@ __all__ = [
     "Opencode",
     "OpencodeClient",
     "OpencodeError",
+    "OpendcodeResponse",
     "OpencodeResponse",
     "OpencodeServer",
     "PermissionDeniedError",
@@ -128,3 +148,15 @@ __all__ = [
     "parse_stream_event",
     "parse_typed_event",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name in _DEPRECATED_NAMES:
+        replacement, obj = _DEPRECATED_NAMES[name]
+        warnings.warn(
+            f"{name} is deprecated (typo); use {replacement} instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return obj
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

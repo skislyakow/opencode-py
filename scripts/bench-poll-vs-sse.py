@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from opencode import OpencodeClient, Session, create_opencode_server
-from opencode._stream_events import StreamEvent
+from opencode.events import StreamEvent
 
 PROMPT = "Reply with exactly: OK"
 DEFAULT_MODEL = "opencode/big-pickle"

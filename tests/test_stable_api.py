@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from opencode import AsyncOpendcodeClient, OpencodeClient
+from opencode import AsyncOpencodeClient, OpencodeClient
 
 
 def _recorder(seen: dict[str, Any]) -> Any:
@@ -107,7 +107,7 @@ def test_stable_endpoints_sync() -> None:
 @pytest.mark.asyncio
 async def test_stable_endpoints_async_generated() -> None:
     seen: dict[str, Any] = {}
-    client = AsyncOpendcodeClient(
+    client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(_recorder(seen))),
     )

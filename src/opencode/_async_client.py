@@ -74,10 +74,10 @@ class _AsyncRawResponseContextManager:
     All methods will return :class:`RawResponse[T]` instead of the parsed model.
     """
 
-    def __init__(self, client: AsyncOpendcodeClient) -> None:
+    def __init__(self, client: AsyncOpencodeClient) -> None:
         self._client = client
 
-    def __enter__(self) -> AsyncOpendcodeClient:
+    def __enter__(self) -> AsyncOpencodeClient:
         self._client._raw_mode = True
         return self._client
 
@@ -85,7 +85,7 @@ class _AsyncRawResponseContextManager:
         self._client._raw_mode = False
 
 
-class AsyncOpendcodeClient:
+class AsyncOpencodeClient:
     def __init__(
         self,
         *,
@@ -400,8 +400,8 @@ class AsyncOpendcodeClient:
         password: str | None | NotGiven = NOT_GIVEN,
         username: str | NotGiven = NOT_GIVEN,
         httpx_client: httpx.AsyncClient | None | NotGiven = NOT_GIVEN,
-    ) -> AsyncOpendcodeClient:
-        return AsyncOpendcodeClient(
+    ) -> AsyncOpencodeClient:
+        return AsyncOpencodeClient(
             base_url=cast(str, base_url) if is_given(base_url) else self.base_url,
             timeout=cast(float, timeout) if is_given(timeout) else self._timeout,
             max_retries=cast(int, max_retries) if is_given(max_retries) else self._max_retries,
@@ -415,7 +415,7 @@ class AsyncOpendcodeClient:
             ),
         )
 
-    def with_options(self, **kwargs: Any) -> AsyncOpendcodeClient:
+    def with_options(self, **kwargs: Any) -> AsyncOpencodeClient:
         return self.copy(**kwargs)
 
     # ------------------------------------------------------------------
@@ -1354,7 +1354,7 @@ class AsyncOpendcodeClient:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def __aenter__(self) -> AsyncOpendcodeClient:
+    async def __aenter__(self) -> AsyncOpencodeClient:
         return self
 
     async def __aexit__(self, *args: Any) -> None:
@@ -1402,3 +1402,14 @@ class AsyncOpendcodeClient:
             stacklevel=2,
         )
         return await self.session_context(session_id)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "AsyncOpendcodeClient":
+        warnings.warn(
+            "AsyncOpendcodeClient is deprecated (typo); use AsyncOpencodeClient instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return AsyncOpencodeClient
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

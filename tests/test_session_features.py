@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from opencode import (
-    AsyncOpendcodeClient,
+    AsyncOpencodeClient,
     AsyncSession,
     ExecutionFailure,
     OpencodeClient,
@@ -157,7 +157,7 @@ async def test_async_permission_callback_is_awaited() -> None:
             return httpx.Response(200, json={"data": {}})
         return handler(request)
 
-    client = AsyncOpendcodeClient(
+    client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(routed)),
     )
@@ -175,7 +175,7 @@ async def test_async_permission_callback_is_awaited() -> None:
 @pytest.mark.asyncio
 async def test_async_hook_may_be_a_coroutine() -> None:
     seen: list[str] = []
-    client = AsyncOpendcodeClient(
+    client = AsyncOpencodeClient(
         base_url="http://test",
         httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(_handler(TURN))),
     )

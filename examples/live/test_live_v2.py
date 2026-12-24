@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 
-from opencode import AsyncOpendcode, Opencode, OpencodeClient
+from opencode import AsyncOpencode, Opencode, OpencodeClient
 
 checks: list[str] = []
 
@@ -44,7 +44,7 @@ def main() -> None:
         )
 
     async def async_checks() -> None:
-        async with AsyncOpendcode(client_timeout=120) as ai:
+        async with AsyncOpencode(client_timeout=120) as ai:
             checks.append(f"[OK]   async ask: {await ai.ask('Reply with just: ASYNC')}")
 
     asyncio.run(async_checks())

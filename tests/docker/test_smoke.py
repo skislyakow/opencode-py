@@ -7,6 +7,7 @@ def main() -> int:
 
     print("\nStep 1: Verify imports...")
     from opencode import (  # noqa: F401
+        AsyncOpencode,  # noqa: F401
         Opencode,
         OpencodeClient,
         OpencodeServer,
@@ -15,8 +16,7 @@ def main() -> int:
         async_opencode,
         opencode,
     )
-    from opencode._async_client import AsyncOpendcodeClient  # noqa: F401
-    from opencode._async_opencode import AsyncOpendcode  # noqa: F401
+    from opencode._async_client import AsyncOpencodeClient  # noqa: F401
     from opencode._async_session import AsyncSession  # noqa: F401
     from opencode._errors import (  # noqa: F401
         APIError,
@@ -25,12 +25,12 @@ def main() -> int:
         RateLimitError,
     )
     from opencode._models import SessionMessage  # noqa: F401
-    from opencode._response_models import (  # noqa: F401
+    from opencode._tools import ToolExecutor as ToolExecutor2  # noqa: F401
+    from opencode.models import (  # noqa: F401
         PageResponse,
         ServerInfoResponse,
         SessionResponse,
     )
-    from opencode._tools import ToolExecutor as ToolExecutor2  # noqa: F401
 
     print("  All imports OK")
 

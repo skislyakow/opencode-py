@@ -114,12 +114,12 @@ The same `on_event` and `tool_executor` arguments are available on
 Textual app can show a modal dialog instead of blocking on `input()`:
 
 ```python
-from opencode import AsyncOpendcode, ToolExecutor
+from opencode import AsyncOpencode, ToolExecutor
 
 async def confirm(action, request):
     return await app.ask_permission(action, request)  # "once"/"always"/"reject" or bool
 
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()
     await session.ask("Run tests", tool_executor=ToolExecutor(confirm=confirm))
 ```
@@ -172,7 +172,7 @@ with Opencode(
 ```
 
 `models_path`, `models_url` and `disable_models_fetch` are also available on
-`AsyncOpendcode` and `create_opencode_server()`. Pass
+`AsyncOpencode` and `create_opencode_server()`. Pass
 `disable_models_fetch=False` to re-enable catalog updates explicitly.
 
 ## CLI
@@ -261,7 +261,7 @@ reads the reply from `GET /api/session/{id}/context`.
 
 #### Response with raw events (`collect`)
 
-All high-level methods accept `collect=True` to return an `OpendcodeResponse`
+All high-level methods accept `collect=True` to return an `OpencodeResponse`
 dataclass containing both the response text and typed SSE events:
 
 ```python
@@ -293,7 +293,7 @@ For advanced use, the SDK exposes the full SSE event stream as typed Pydantic
 models via `parse_stream_event()`:
 
 ```python
-from opencode._stream_events import SessionTextDeltaProps, parse_stream_event
+from opencode.events import SessionTextDeltaProps, parse_stream_event
 
 with Opencode() as ai:
     session = ai.create_session()
@@ -415,7 +415,7 @@ with Opencode() as ai:
     print(session.prompt("What's my name?"))
 ```
 
-`AsyncOpendcode.resume()` is the async counterpart; pass `model=` to switch the
+`AsyncOpencode.resume()` is the async counterpart; pass `model=` to switch the
 model when resuming. An unknown id raises `OpencodeError`. See
 `examples/resume.py` for a complete round-trip.
 
@@ -514,9 +514,9 @@ info = client.health()   # GET /api/info -> ServerInfoResponse
 ```
 
 ```python
-from opencode import AsyncOpendcodeClient
+from opencode import AsyncOpencodeClient
 
-async with AsyncOpendcodeClient(base_url="http://127.0.0.1:4096", password="...") as client:
+async with AsyncOpencodeClient(base_url="http://127.0.0.1:4096", password="...") as client:
     info = await client.health()
 ```
 
@@ -703,7 +703,7 @@ server.close()  # kills the subprocess
 
 ## Configuration reference
 
-All parameters for `Opendcode()` / `AsyncOpendcode()`:
+All parameters for `Opencode()` / `AsyncOpencode()`:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -724,10 +724,10 @@ All parameters are keyword-only.
 
 ```python
 import asyncio
-from opencode import AsyncOpendcode
+from opencode import AsyncOpencode
 
 async def main():
-    async with AsyncOpendcode() as ai:
+    async with AsyncOpencode() as ai:
         answer = await ai.ask("Explain async/await in Python")
         print(answer)
 
@@ -737,7 +737,7 @@ asyncio.run(main())
 ### Async streaming
 
 ```python
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()   # async ask_stream needs a session
     async for chunk in ai.ask_stream("Write a poem", session=session):
         print(chunk, end="")
@@ -746,7 +746,7 @@ async with AsyncOpendcode() as ai:
 Async streaming also supports `collect`:
 
 ```python
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()
     stream = ai.ask_stream("Write a poem", session=session, collect=True)
     async for chunk in stream:
@@ -758,7 +758,7 @@ async with AsyncOpendcode() as ai:
 ### Async conversations
 
 ```python
-async with AsyncOpendcode() as ai:
+async with AsyncOpencode() as ai:
     session = await ai.create_session()
     msg1 = await session.prompt("Suggest a project name")
     msg2 = await session.prompt("Now write a tagline for it")
@@ -767,9 +767,9 @@ async with AsyncOpendcode() as ai:
 ### Async low-level client
 
 ```python
-from opencode import AsyncOpendcodeClient
+from opencode import AsyncOpencodeClient
 
-async with AsyncOpendcodeClient() as client:
+async with AsyncOpencodeClient() as client:
     health = await client.health()
     print(health.version)  # typed Pydantic model
 ```
@@ -820,7 +820,7 @@ later inspection.
 ### Pydantic response models
 
 ```python
-from opencode._response_models import ServerInfoResponse, SessionResponse, PageResponse
+from opencode.models import ServerInfoResponse, SessionResponse, PageResponse
 
 # Generated from the server's /openapi.json; all fields optional, extras kept.
 # These are Pydantic BaseModel classes with:

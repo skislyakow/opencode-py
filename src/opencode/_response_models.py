@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar, cast
@@ -446,3 +447,14 @@ class ConfigShellOption(OpencodeBaseModel):
     path: str | None = None
     name: str | None = None
     acceptable: bool | None = None
+
+
+def __getattr__(name: str) -> Any:
+    if name == "OpendcodeResponse":
+        warnings.warn(
+            "OpendcodeResponse is deprecated (typo); use OpencodeResponse instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return OpencodeResponse
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
