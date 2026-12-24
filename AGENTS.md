@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.6.2
+**Current version**: 1.6.3
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -132,7 +132,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 127 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, public API surface, session resume, full stable API and proactive failover); live smoke: `python examples/live/test_live_v2.py`
+- 149 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, public API surface, session resume, full stable API, proactive failover and ToolExecutor security presets); live smoke: `python examples/live/test_live_v2.py`
 - **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
@@ -147,6 +147,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - **Offline mode** — `offline=True` blocks binary download, disables server self-update and model-catalog fetch (`OPENCODE_DISABLE_MODELS_FETCH=1`); `models_path` / `models_url` / `disable_models_fetch` on `create_opencode_server()`, `Opencode()` and `AsyncOpencode()` seed the catalog from a local file or internal mirror
 - **Session resume** — `Opencode.resume(session_id)` / `AsyncOpencode.resume()` reattach to a persisted session (survives process and server restarts), seed `SessionState` from `session_get()` and optionally switch the model; `examples/resume.py` shows the round-trip
 - **High-level session control and proactive failover** — `Session.export()` / `Opencode.import_session()`, `inbox_items()` / `steer_inbox()` / `cancel_inbox()`, `Session.usage()` (`SessionUsage` = context + limits + state), `delivery=` and `failover_model=` (switch model before prompting when Go usage meters reach `failover_threshold`, default 90%)
+- **ToolExecutor security presets** — `ToolExecutor.read_only(directory=None)` (local read tools only, optional root + sensitive-file guard) and `ToolExecutor.safe_dev(directory)` (in-root reads/edits + allowlisted dev shell commands, operator chains and dangerous commands rejected); deny-by-default
 
 ### Known issues to fix
 

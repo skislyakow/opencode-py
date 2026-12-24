@@ -639,6 +639,26 @@ session.ask("Create a project", tool_executor=executor)
 executor.decide({"action": "edit"})   # -> "reject"
 ```
 
+#### Готовые пресеты безопасности
+
+Для запуска без интерактивных вопросов используйте пресеты с политикой «запрещено всё,
+что явно не разрешено»:
+
+```python
+from opencode import Opencode, ToolExecutor
+
+# Только чтение: локальные read/list/glob/grep/search; при указании directory
+# блокируются выход за её пределы и файлы .env / *.pem / *.key / ~/.ssh/*.
+with Opencode() as ai:
+    ai.ask("Проверь README.md", tool_executor=ToolExecutor.read_only("/workspace/project"))
+
+# Разработка внутри /workspace/project: чтение и правки только в директории;
+# shell разрешает pytest / ruff / mypy / python -m pytest / git status|diff|log
+# / ls / dir и отклоняет цепочки операторов и опасные команды.
+with Opencode() as ai:
+    ai.ask("Исправь падающие тесты", tool_executor=ToolExecutor.safe_dev("/workspace/project"))
+```
+
 ### Управление бинарником
 
 Если `opencode` не найден в PATH, SDK автоматически скачивает его в

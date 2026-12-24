@@ -663,6 +663,25 @@ session.ask("Create a project", tool_executor=executor)
 executor.decide({"action": "edit"})   # -> "reject"
 ```
 
+#### Security presets
+
+For unattended runs, use a deny-by-default preset instead of interactive prompts:
+
+```python
+from opencode import Opencode, ToolExecutor
+
+# Read-only audit: local reads only; optional directory root blocks traversal
+# and .env / *.pem / *.key / ~/.ssh/* files.
+with Opencode() as ai:
+    ai.ask("Review README.md", tool_executor=ToolExecutor.read_only("/workspace/project"))
+
+# Development inside /workspace/project: reads and edits stay in the directory,
+# shell allows only pytest / ruff / mypy / python -m pytest / git status|diff|log
+# / ls / dir, with operator chains and dangerous commands rejected.
+with Opencode() as ai:
+    ai.ask("Fix failing tests", tool_executor=ToolExecutor.safe_dev("/workspace/project"))
+```
+
 ### Binary management
 
 When `opencode` is not on PATH, the SDK auto-downloads it to

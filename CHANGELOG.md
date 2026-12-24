@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.6.2 (unreleased)
+## 1.6.3 (unreleased)
+
+- feat(tools): security presets on `ToolExecutor` — `read_only(directory=None)` allows only local read actions (with optional root containment and `.env`/`*.pem`/`*.key`/`~/.ssh/*` guard), `safe_dev(directory)` allows in-root reads/edits plus an allowlist of dev shell commands, rejecting operator chains and dangerous commands; both are deny-by-default and work with `decide()`/`adecide()`
+- docs: describe and show both presets in `README.md` and `README.ru.md`
+- test: 149 unit tests (path traversal, sensitive files, command injection, allowed actions and async decisions)
+
+## 1.6.2 (2026-12-24)
 
 - refactor(api): fix class-name typos — `AsyncOpencode`, `AsyncOpencodeClient`, `OpencodeResponse` are now canonical; `AsyncOpendcode`, `AsyncOpendcodeClient` and `OpendcodeResponse` remain as deprecated aliases emitting `DeprecationWarning` on access
 - feat(api): public re-export modules `opencode.models` (all response Pydantic models + result wrappers) and `opencode.events` (`StreamEvent`, tool-event helpers, parsers and all `*Props` models)
