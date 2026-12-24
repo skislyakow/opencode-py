@@ -7,8 +7,11 @@ Usage:
     python test_all.py --live   # live integration (requires opencode binary)
 """
 
+import shlex
 import subprocess
 import sys
+
+PY = shlex.quote(sys.executable)
 
 
 def run(cmd: str, label: str) -> int:
@@ -28,24 +31,17 @@ def run(cmd: str, label: str) -> int:
 def main() -> int:
     tests = []
 
-    if "--unit" in sys.argv or not any(
-        a.startswith("--") for a in sys.argv[1:]
-    ):
-        tests.append(("python -m pytest tests/ -v", "Unit tests (17 tests)"))
+    if "--unit" in sys.argv or not any(a.startswith("--") for a in sys.argv[1:]):
+        tests.append((f"{PY} -m pytest tests/ -v", "Unit tests (116 tests)"))
 
-    if "--live" in sys.argv or not any(
-        a.startswith("--") for a in sys.argv[1:]
-    ):
+    if "--live" in sys.argv or not any(a.startswith("--") for a in sys.argv[1:]):
         tests.extend(
             [
-                (
-                    "python -c \"from opencode import opencode; r = opencode('say hi', keep=True); print('R1:', r); r2 = opencode('what did you say?', keep=True); print('R2:', r2); r3 = opencode('translate to russian', keep=False); print('R3:', r3)\"",  # noqa: E501
-                    "Keep mode (multi-turn)",
-                ),
-                (
-                    "python -c \"from opencode import opencode; r = opencode('create file _test_auto.txt with content AutoTest', auto_tools=True, keep=True); print('R:', r)\"",  # noqa: E501
-                    "Auto-tools (file creation)",
-                ),
+                (f"{PY} examples/demo.py", "Demo (12 steps, v2 API)"),
+                (f"{PY} examples/resume.py", "Session resume (save/restore id)"),
+                (f"{PY} examples/features.py", "High-level features (export, usage, failover)"),
+                (f"{PY} examples/live/test_live.py", "Live endpoint checks (38 checks)"),
+                (f"{PY} examples/live/test_live_v2.py", "v2 API smoke test"),
             ]
         )
 

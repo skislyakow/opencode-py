@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.6.0 (unreleased)
+## 1.6.1 (unreleased)
+
+- docs(examples): refresh `examples/README.md` with full script list and a feature index; fix stale «17 tests» label in `examples/live/test_all.py` and use the active interpreter; add `examples/features.py` showcasing resume, export/import, usage, inbox/failover and offline mode; link the examples catalog from both READMEs
+
+## 1.6.0 (2026-12-24)
 
 - feat(session): high-level helpers on `Session` / `AsyncSession` — `export()`, `inbox_items()`, `steer_inbox()`, `cancel_inbox()` and `usage()` returning typed `SessionUsage` (context + account limits + `SessionState`); `Opencode.import_session()` / `AsyncOpendcode.import_session()` pair with `export()` and `resume()`
 - feat(failover): proactive failover via `failover_model=` on `Session.prompt()/ask()`, `Opencode.ask()/ask_stream()` and their async counterparts — checks `usage_limits()` before prompting and switches model when any Go meter is limited or at/above `failover_threshold` (default 90%); `delivery=` is also exposed on these APIs

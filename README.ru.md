@@ -46,7 +46,10 @@ with Opencode() as ai:
 `scripts/gen-async-client.py` перегенерирует `_async_client.py` из `_client.py`
 после обновления opencode, а `python scripts/check-upstream.py` сверяет методы
 SDK со спецификацией сервера `/openapi.json`. `python scripts/bench-poll-vs-sse.py --runs 5`
-сравнивает задержку промпта через SSE и polling на живом сервере.
+сравнивает задержку промпта через SSE и polling на живом сервере. Покрыты все
+127 стабильных операций v2; `python scripts/check-upstream.py --missing` показывает
+непокрытые операции upstream. Готовые примеры лежат в `examples/` — указатель
+по возможностям см. в `examples/README.md`.
 
 ### Выбор модели и failover
 

@@ -47,7 +47,10 @@ Every v2 operation is available as a typed low-level method (`session_create`,
 regenerates `_async_client.py` from `_client.py` after an opencode update, and
 `python scripts/check-upstream.py` checks every SDK path against the server's
 `/openapi.json`. `python scripts/bench-poll-vs-sse.py --runs 5` compares SSE and
-polling prompt latency on a live server.
+polling prompt latency on a live server. All 127 stable v2 operations are covered;
+`python scripts/check-upstream.py --missing` reports any uncovered upstream
+operations. Runnable demos live in `examples/` — see `examples/README.md` for the
+feature index.
 
 ### Model selection and failover
 

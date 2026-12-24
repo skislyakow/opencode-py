@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.6.0
+**Current version**: 1.6.1
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -58,6 +58,7 @@ opencode-py/
 │   ├── README.md              # How to run the live scripts
 │   ├── demo.py                # Quick tour of the v2 API
 │   ├── resume.py              # Save a session id and resume it in a new process
+│   ├── features.py            # Tour of 1.3–1.6 features (export/import, usage, failover, offline)
 │   └── live/                  # live.py, live_async.py, streaming, raw, SSE,
 │                              # mcp_bridge.py, test_live*.py, test_all.py
 ├── web/

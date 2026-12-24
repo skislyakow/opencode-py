@@ -1,4 +1,4 @@
-# Verification Checklist — 1.6.0
+# Verification Checklist — 1.6.1
 
 Перед публикацией нужно проверить:
 
@@ -80,7 +80,7 @@ python scripts/check-upstream.py
 python scripts/check-release.py -v
 ```
 
-Версия в `pyproject.toml` (1.6.0) отличается от последнего тега (`v1.5.0`) —
+Версия в `pyproject.toml` (1.6.1) отличается от последнего тега (`v1.6.0`) —
 релиз готов к публикации.
 
 ---
@@ -88,7 +88,7 @@ python scripts/check-release.py -v
 После успешной проверки:
 
 ```bash
-git tag v1.6.0
+git tag v1.6.1
 git push origin master --tags
 python -m build
 twine check dist/*
