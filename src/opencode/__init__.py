@@ -65,6 +65,7 @@ from opencode._stream_events import (
     parse_stream_event,
     parse_typed_event,
 )
+from opencode._structured import StructuredOutputError
 from opencode._tools import ToolExecutor
 
 setup_logging()
@@ -135,6 +136,7 @@ __all__ = [
     "SessionStatusProps",
     "SessionTextDeltaProps",
     "StreamEvent",
+    "StructuredOutputError",
     "ToolCallEvent",
     "ToolResultEvent",
     "iter_tool_events",

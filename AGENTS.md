@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.6.3
+**Current version**: 1.6.4
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -32,6 +32,7 @@ opencode-py/
 │   ├── _client.py             # OpencodeClient — sync REST (typed models, retry)
 │   ├── _async_client.py       # AsyncOpencodeClient — async REST (typed models, retry)
 │   ├── _server.py             # OpencodeServer — subprocess lifecycle
+│   ├── _structured.py         # Client-side structured output (JSON extraction, retries, StructuredOutputError)
 │   ├── _session.py            # Session — sync conversation management
 │   ├── _async_session.py      # AsyncSession — async conversation management
 │   ├── _binary.py             # Binary find in PATH + GitHub download
@@ -61,6 +62,7 @@ opencode-py/
 │   ├── demo.py                # Quick tour of the v2 API
 │   ├── resume.py              # Save a session id and resume it in a new process
 │   ├── features.py            # Tour of 1.3–1.6 features (export/import, usage, failover, offline)
+│   ├── structured.py          # Client-side structured output with Pydantic
 │   └── live/                  # live.py, live_async.py, streaming, raw, SSE,
 │                              # mcp_bridge.py, test_live*.py, test_all.py
 ├── web/
@@ -120,7 +122,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `opencode(prompt, keep=True)` — multi-turn conversation in same session
 - `opencode(prompt, auto_tools=True)` — agentic tool execution (bash, write, edit, read, glob, grep) with permission system
 - `async_opencode(prompt, keep=True)` — async version of `opencode()`
-- Structured output — not available in the v2 API; `format=` raises `OpencodeError`
+- Structured output — v2 has no native `format=` (it raises `OpencodeError`); client-side `Session.prompt_structured()` / `AsyncSession.prompt_structured()` and `Opencode.ask_structured()` / `AsyncOpencode.ask_structured()` validate replies with Pydantic, strip markdown fences and retry with validation errors; `StructuredOutputError` carries `.raw_response` and `.validation_error`
 - Async full support — `AsyncOpencode`, `AsyncOpencodeClient`, `AsyncSession`
 - Streaming — `ask_stream()` (sync + async) via `GET /api/event`, typed event models (`opencode.events`, ~100 v2 types generated from `/openapi.json`), `collect=True` via `StreamResult`/`AsyncStreamResult`
 - Session prompt via SSE — `Session.prompt()` sends `POST /api/session/{id}/prompt` and follows `session.execution.*`; `OpencodeError` on execution failure; `wait=False` returns the queued user message
@@ -132,7 +134,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 149 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, public API surface, session resume, full stable API, proactive failover and ToolExecutor security presets); live smoke: `python examples/live/test_live_v2.py`
+- 158 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, public API surface, session resume, full stable API, proactive failover, ToolExecutor security presets and client-side structured output); live smoke: `python examples/live/test_live_v2.py`
 - **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup

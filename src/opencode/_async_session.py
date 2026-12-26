@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import inspect
 import time
-from typing import Any, cast
+from typing import Any, TypeVar, cast
+
+from pydantic import BaseModel
 
 from opencode._async_client import AsyncOpencodeClient
 from opencode._client import model_ref
@@ -24,6 +26,13 @@ from opencode._session_state import (
     state_from_info,
     update_state,
 )
+from opencode._structured import (
+    StructuredOutputError,
+    correction_prompt,
+    parse_structured,
+    reply_text,
+    structured_prompt,
+)
 from opencode._tools import ToolExecutor
 
 
@@ -42,6 +51,9 @@ async def _maybe_failover(
         return
     if limits_exhausted(limits, threshold=threshold):
         await client.session_switch_model(session_id, failover_model)
+
+
+T = TypeVar("T", bound=BaseModel)
 
 
 class AsyncSession:
@@ -153,6 +165,31 @@ class AsyncSession:
             quiet=quiet,
             on_event=on_event,
         )
+
+    async def prompt_structured(
+        self,
+        prompt: str,
+        response_model: type[T],
+        *,
+        max_retries: int = 2,
+        **kwargs: Any,
+    ) -> T:
+        """Async version of :meth:`Session.prompt_structured`."""
+        if max_retries < 0:
+            raise ValueError("max_retries must be >= 0")
+        schema = response_model.model_json_schema()
+        current = structured_prompt(prompt, schema)
+        last_error: StructuredOutputError | None = None
+        for attempt in range(max_retries + 1):
+            raw = reply_text(await self.prompt(current, **kwargs))
+            try:
+                return parse_structured(raw, response_model)
+            except StructuredOutputError as exc:
+                last_error = exc
+                if attempt < max_retries:
+                    current = correction_prompt(exc, schema)
+        assert last_error is not None
+        raise last_error
 
     async def status(self) -> SessionState:
         """Async version of :meth:`Session.status`."""

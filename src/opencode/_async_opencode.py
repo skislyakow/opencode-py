@@ -4,7 +4,9 @@ import inspect
 import warnings
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeVar, cast
+
+from pydantic import BaseModel
 
 from opencode._async_client import AsyncOpencodeClient
 from opencode._async_session import AsyncSession, _maybe_failover
@@ -19,6 +21,8 @@ from opencode._session_state import state_from_info
 from opencode._tools import ToolExecutor
 
 _async_opencode_state: dict[str, Any] = {}
+
+T = TypeVar("T", bound=BaseModel)
 
 
 class AsyncOpencode:
@@ -219,6 +223,20 @@ class AsyncOpencode:
             assert isinstance(msg, OpencodeResponse)
             return msg
         return _extract_text(cast("SessionMessage", msg))
+
+    async def ask_structured(
+        self,
+        prompt: str,
+        response_model: type[T],
+        *,
+        max_retries: int = 2,
+        **kwargs: Any,
+    ) -> T:
+        """Async version of :meth:`Opencode.ask_structured`."""
+        session = await self.create_session()
+        return await session.prompt_structured(
+            prompt, response_model, max_retries=max_retries, **kwargs
+        )
 
     def ask_stream(
         self,

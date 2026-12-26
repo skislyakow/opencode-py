@@ -3,7 +3,9 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeVar, cast
+
+from pydantic import BaseModel
 
 from opencode._client import OpencodeClient, model_ref
 from opencode._errors import NotFoundError, OpencodeError
@@ -22,6 +24,8 @@ from opencode._session_state import state_from_info
 from opencode._tools import ToolExecutor
 
 _opencode_state: dict[str, Any] = {}
+
+T = TypeVar("T", bound=BaseModel)
 
 
 def _resolve_model(
@@ -230,6 +234,22 @@ class Opencode:
             assert isinstance(msg, OpencodeResponse)
             return msg
         return _extract_text(cast("SessionMessage", msg))
+
+    def ask_structured(
+        self,
+        prompt: str,
+        response_model: type[T],
+        *,
+        max_retries: int = 2,
+        **kwargs: Any,
+    ) -> T:
+        """Create a session and return a Pydantic-validated structured response.
+
+        Convenience wrapper around :meth:`Session.prompt_structured`.
+        """
+        return self.create_session().prompt_structured(
+            prompt, response_model, max_retries=max_retries, **kwargs
+        )
 
     def ask_stream(
         self,

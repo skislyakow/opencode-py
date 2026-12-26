@@ -576,10 +576,37 @@ except InternalServerError:
 Политика retry: 408, 409, 429, 5xx и таймауты повторяются с экспоненциальной
 задержкой + jitter. Заголовки `Retry-After` и `retry-after-ms` учитываются.
 
-### Structured output
+### Structured output (типизированный ответ)
 
-Не поддерживается v2 API opencode — передача `format=` выбрасывает
-`OpencodeError`.
+v2 API opencode не поддерживает нативный параметр `format=` (его передача
+выбрасывает `OpencodeError`), но SDK реализует **клиентский structured output**
+на базе Pydantic:
+
+```python
+from pydantic import BaseModel, Field
+from opencode import Opencode, StructuredOutputError
+
+class TaskSummary(BaseModel):
+    title: str
+    priority: int = Field(ge=1, le=5)
+    tags: list[str] = Field(default_factory=list)
+
+with Opencode() as ai:
+    summary = ai.ask_structured(
+        "Кратко опиши задачу: исправить падающий тест логина перед релизом",
+        TaskSummary,
+        max_retries=2,
+    )
+    print(summary.priority, summary.title)
+```
+
+`Session.prompt_structured()` / `AsyncSession.prompt_structured()` (и обёртки
+`Opencode.ask_structured()` / `AsyncOpencode.ask_structured()`) добавляют к
+промпту JSON Schema модели, очищают ответ от markdown-блоков, валидируют его
+через `model_validate_json()` и повторяют запрос в той же сессии до
+`max_retries` раз, передавая текст ошибки валидации. Если все попытки
+неудачны, выбрасывается `StructuredOutputError` с полями `.raw_response` и
+`.validation_error`. Пример — `examples/structured.py`.
 
 ### Отладка
 

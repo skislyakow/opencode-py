@@ -602,8 +602,35 @@ backoff + jitter. `Retry-After` and `retry-after-ms` headers are respected.
 
 ### Structured output
 
-Not supported by the opencode v2 API — passing `format=` raises
-`OpencodeError`.
+The opencode v2 API has no native `format=` parameter (passing it raises
+`OpencodeError`), but the SDK provides **client-side structured output** with
+Pydantic:
+
+```python
+from pydantic import BaseModel, Field
+from opencode import Opencode, StructuredOutputError
+
+class TaskSummary(BaseModel):
+    title: str
+    priority: int = Field(ge=1, le=5)
+    tags: list[str] = Field(default_factory=list)
+
+with Opencode() as ai:
+    summary = ai.ask_structured(
+        "Summarize: fix the failing login test before release",
+        TaskSummary,
+        max_retries=2,
+    )
+    print(summary.priority, summary.title)
+```
+
+`Session.prompt_structured()` / `AsyncSession.prompt_structured()` (and
+`Opencode.ask_structured()` / `AsyncOpencode.ask_structured()`) append the
+model's JSON Schema to the prompt, strip markdown fences if present, validate
+with `model_validate_json()` and retry in the same session (up to `max_retries`)
+with the validation error text. When all attempts fail, `StructuredOutputError`
+is raised with `.raw_response` and `.validation_error`. See
+`examples/structured.py`.
 
 ### Debug logging
 

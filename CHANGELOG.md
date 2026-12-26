@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.6.3 (unreleased)
+## 1.6.4 (unreleased)
+
+- feat(session): client-side structured output for the v2 API (which has no native `format=`) — `Session.prompt_structured()`, `AsyncSession.prompt_structured()`, `Opencode.ask_structured()`, `AsyncOpencode.ask_structured()`; appends the Pydantic JSON Schema to the prompt, strips markdown fences, validates with `model_validate_json()` and retries up to `max_retries` with the validation error text
+- feat(errors): `StructuredOutputError(OpencodeError)` carrying `.raw_response` and `.validation_error`
+- docs/examples: structured-output section in both READMEs and `examples/structured.py`
+- test: 158 unit tests (clean/fenced JSON, retry, exhaustion, async variants)
+
+## 1.6.3 (2026-12-26)
 
 - feat(tools): security presets on `ToolExecutor` — `read_only(directory=None)` allows only local read actions (with optional root containment and `.env`/`*.pem`/`*.key`/`~/.ssh/*` guard), `safe_dev(directory)` allows in-root reads/edits plus an allowlist of dev shell commands, rejecting operator chains and dangerous commands; both are deny-by-default and work with `decide()`/`adecide()`
 - docs: describe and show both presets in `README.md` and `README.ru.md`

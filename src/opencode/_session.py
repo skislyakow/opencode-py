@@ -3,7 +3,9 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from contextlib import closing
-from typing import Any, cast
+from typing import Any, TypeVar, cast
+
+from pydantic import BaseModel
 
 from opencode._client import OpencodeClient, model_ref
 from opencode._errors import APITimeoutError, OpencodeError
@@ -18,12 +20,21 @@ from opencode._session_state import (
     update_state,
 )
 from opencode._stream_events import StreamEvent, parse_stream_event
+from opencode._structured import (
+    StructuredOutputError,
+    correction_prompt,
+    parse_structured,
+    reply_text,
+    structured_prompt,
+)
 from opencode._tools import ToolExecutor
 
 _FINISHED_EVENTS = {"session.execution.succeeded", "session.execution.interrupted"}
 
 EventHook = Callable[[StreamEvent], Any]
 """Callback receiving every typed event of a prompt (may be used for failover)."""
+
+T = TypeVar("T", bound=BaseModel)
 
 
 def _check_format(format: dict[str, Any] | None) -> None:
@@ -233,6 +244,36 @@ class Session:
             quiet=quiet,
             on_event=on_event,
         )
+
+    def prompt_structured(
+        self,
+        prompt: str,
+        response_model: type[T],
+        *,
+        max_retries: int = 2,
+        **kwargs: Any,
+    ) -> T:
+        """Prompt the session and validate the reply against *response_model*.
+
+        opencode v2 has no native ``format=``, so the JSON Schema is appended to
+        the prompt. Invalid JSON or a Pydantic validation error triggers up to
+        *max_retries* follow-up prompts in the same session with the error text.
+        """
+        if max_retries < 0:
+            raise ValueError("max_retries must be >= 0")
+        schema = response_model.model_json_schema()
+        current = structured_prompt(prompt, schema)
+        last_error: StructuredOutputError | None = None
+        for attempt in range(max_retries + 1):
+            raw = reply_text(self.prompt(current, **kwargs))
+            try:
+                return parse_structured(raw, response_model)
+            except StructuredOutputError as exc:
+                last_error = exc
+                if attempt < max_retries:
+                    current = correction_prompt(exc, schema)
+        assert last_error is not None
+        raise last_error
 
     def status(self) -> SessionState:
         """Current agent/model/usage/failure as a single typed object.
