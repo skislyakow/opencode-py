@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.6.4 (unreleased)
+## 1.7.0 (unreleased)
+
+- feat(workflows): new `opencode.workflows` module (re-exported from `opencode`) — deterministic Planner → Coder → Reviewer loop with Pydantic contracts (`PlanStep`, `ImplementationPlan`, `ReviewIssue`, `ReviewVerdict`, `WorkflowConfig`, `WorkflowResult`), `CodePlanner`/`AsyncCodePlanner`, `CodeReviewer`/`AsyncCodeReviewer`, `DevWorkflow`/`AsyncDevWorkflow`, role-scoped permissions (`read_only`/`safe_dev`), review-driven retries, `on_stage` hook and summed cost
+- docs/examples: "Workflows" sections in both READMEs and `examples/workflow_demo.py`
+- test: 167 unit tests (first-pass approval, revision loop, empty diff/exhaustion, standalone reviewer, async variants)
+
+## 1.6.4 (2026-12-27)
 
 - feat(session): client-side structured output for the v2 API (which has no native `format=`) — `Session.prompt_structured()`, `AsyncSession.prompt_structured()`, `Opencode.ask_structured()`, `AsyncOpencode.ask_structured()`; appends the Pydantic JSON Schema to the prompt, strips markdown fences, validates with `model_validate_json()` and retries up to `max_retries` with the validation error text
 - feat(errors): `StructuredOutputError(OpencodeError)` carrying `.raw_response` and `.validation_error`

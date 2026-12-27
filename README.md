@@ -452,6 +452,39 @@ meter is `limited` or reaches `failover_threshold` percent, the session switches
 to `failover_model` before sending the prompt; otherwise the current model is
 kept. Reactive failover via `on_event` still works as before.
 
+### Workflows (Planner → Coder → Reviewer)
+
+`DevWorkflow` / `AsyncDevWorkflow` orchestrate a deterministic development loop
+with structured contracts and role-specific permissions:
+
+```python
+import tempfile
+from opencode import DevWorkflow, Opencode, WorkflowConfig
+
+with tempfile.TemporaryDirectory() as root, Opencode() as ai:
+    workflow = DevWorkflow(
+        ai,
+        directory=root,
+        config=WorkflowConfig(planner_model="opencode/big-pickle", max_iterations=2),
+        on_stage=lambda stage, iteration: print(stage, iteration),
+    )
+    result = workflow.run("Add a subtract(a, b) function to calc.py")
+    print(result.approved, result.iterations, result.total_cost, result.diff)
+```
+
+- **Planner** (`CodePlanner` / `AsyncCodePlanner`) uses `ToolExecutor.read_only(directory)`
+  and `prompt_structured(..., ImplementationPlan)`.
+- **Coder** uses `ToolExecutor.safe_dev(directory)`; on the first iteration it gets
+  the task + JSON plan, on later iterations the reviewer's blocking issues.
+- **Reviewer** (`CodeReviewer` / `AsyncCodeReviewer`) inspects the diff in a fresh
+  read-only session and returns `ReviewVerdict`; an empty diff short-circuits without
+  an LLM call.
+- `WorkflowConfig` sets per-role models, `failover_model`, `max_iterations` (follow-up
+  rounds after review) and `require_non_empty_diff`. `WorkflowResult` includes the
+  approved flag, plan, diff, verdict, iteration count and summed `total_cost`.
+
+See `examples/workflow_demo.py` for a complete isolated run.
+
 ### Tools and permissions
 
 Tools (`shell`, `write`, `edit`, `read`, ...) run **on the opencode server**.

@@ -427,6 +427,41 @@ with Opencode() as ai:
 на `failover_model` перед отправкой промпта; иначе текущая модель сохраняется.
 Реактивный failover через `on_event` продолжает работать как раньше.
 
+### Workflows (Planner → Coder → Reviewer)
+
+`DevWorkflow` / `AsyncDevWorkflow` оркестрируют детерминированный цикл разработки
+со структурированными контрактами и раздельными правами по ролям:
+
+```python
+import tempfile
+from opencode import DevWorkflow, Opencode, WorkflowConfig
+
+with tempfile.TemporaryDirectory() as root, Opencode() as ai:
+    workflow = DevWorkflow(
+        ai,
+        directory=root,
+        config=WorkflowConfig(planner_model="opencode/big-pickle", max_iterations=2),
+        on_stage=lambda stage, iteration: print(stage, iteration),
+    )
+    result = workflow.run("Добавить функцию subtract(a, b) в calc.py")
+    print(result.approved, result.iterations, result.total_cost, result.diff)
+```
+
+- **Planner** (`CodePlanner` / `AsyncCodePlanner`) работает с
+  `ToolExecutor.read_only(directory)` и возвращает `ImplementationPlan` через
+  `prompt_structured()`.
+- **Coder** использует `ToolExecutor.safe_dev(directory)`: на первой итерации
+  получает задачу и JSON-план, на следующих — список замечаний ревьюера.
+- **Reviewer** (`CodeReviewer` / `AsyncCodeReviewer`) проверяет дифф в отдельной
+  чистой read-only сессии и возвращает `ReviewVerdict`; пустой дифф завершается
+  сразу, без вызова LLM.
+- `WorkflowConfig` задаёт модели для ролей, `failover_model`, `max_iterations`
+  (количество кругов доработки после ревью) и `require_non_empty_diff`.
+  `WorkflowResult` содержит `approved`, `plan`, `diff`, `review`, `iterations` и
+  суммарную стоимость `total_cost`.
+
+Полный изолированный пример — `examples/workflow_demo.py`.
+
 ### Инструменты и разрешения
 
 Инструменты (`shell`, `write`, `edit`, `read`, ...) выполняются **на сервере

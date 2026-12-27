@@ -67,6 +67,20 @@ from opencode._stream_events import (
 )
 from opencode._structured import StructuredOutputError
 from opencode._tools import ToolExecutor
+from opencode.workflows import (
+    AsyncCodePlanner,
+    AsyncCodeReviewer,
+    AsyncDevWorkflow,
+    CodePlanner,
+    CodeReviewer,
+    DevWorkflow,
+    ImplementationPlan,
+    PlanStep,
+    ReviewIssue,
+    ReviewVerdict,
+    WorkflowConfig,
+    WorkflowResult,
+)
 
 setup_logging()
 
@@ -107,6 +121,18 @@ __all__ = [
     "AsyncOpencode",
     "AsyncOpencodeClient",
     "AsyncSession",
+    "AsyncCodePlanner",
+    "AsyncCodeReviewer",
+    "AsyncDevWorkflow",
+    "CodePlanner",
+    "CodeReviewer",
+    "DevWorkflow",
+    "ImplementationPlan",
+    "PlanStep",
+    "ReviewIssue",
+    "ReviewVerdict",
+    "WorkflowConfig",
+    "WorkflowResult",
     "async_opencode",
     "BadRequestError",
     "BinaryNotFoundError",

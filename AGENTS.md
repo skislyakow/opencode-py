@@ -4,7 +4,7 @@
 
 Python SDK for [Opencode](https://opencode.ai) — a PyPI package (`opencode-py`) that launches an `opencode serve` subprocess and provides both high-level and low-level APIs.
 
-**Current version**: 1.6.4
+**Current version**: 1.7.0
 **Python**: >=3.10
 **Dependencies**: `httpx>=0.27.0`, `pydantic>=2.0.0`, `typing-extensions>=4.6.0`
 **Build**: hatchling
@@ -43,6 +43,7 @@ opencode-py/
 │   ├── _logs.py               # Logging via OPENCODE_LOG env var
 │   ├── _stream_events.py       # ~100 typed v2 SSE event models (from /openapi.json) + tool normalization
 │   ├── _tools.py              # ToolExecutor — answers server permission requests
+│   ├── workflows.py           # Planner -> Coder -> Reviewer orchestration (sync + async)
 │   ├── _errors.py             # Typed exception hierarchy (10+ classes)
 │   └── py.typed               # PEP 561 marker for type checkers
 ├── tests/
@@ -63,6 +64,7 @@ opencode-py/
 │   ├── resume.py              # Save a session id and resume it in a new process
 │   ├── features.py            # Tour of 1.3–1.6 features (export/import, usage, failover, offline)
 │   ├── structured.py          # Client-side structured output with Pydantic
+│   ├── workflow_demo.py       # Isolated Planner -> Coder -> Reviewer demo
 │   └── live/                  # live.py, live_async.py, streaming, raw, SSE,
 │                              # mcp_bridge.py, test_live*.py, test_all.py
 ├── web/
@@ -134,7 +136,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - `scripts/gen-async-client.py` — regenerates `_async_client.py` from `_client.py` (never edit the async client by hand)
 - `OpencodeResponse` dataclass with `collect=True` — returns `text` + typed `StreamEvent` list from all high-level APIs
 - `collect` param on `Session.prompt()`, `Session.ask()`, `AsyncSession.prompt()`, `AsyncSession.ask()`, `opencode()`, `async_opencode()`
-- 158 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, public API surface, session resume, full stable API, proactive failover, ToolExecutor security presets and client-side structured output); live smoke: `python examples/live/test_live_v2.py`
+- 167 unit tests passing (sync + async, incl. Web UI proxy, air-gapped catalog env, deprecation warnings, public API surface, session resume, full stable API, proactive failover, ToolExecutor security presets, client-side structured output and workflows); live smoke: `python examples/live/test_live_v2.py`
 - **Web UI on v2** — `web/index.html` uses `/api/*` + SSE; `web/server.py` injects Basic Auth, streams SSE and serves requests concurrently (threaded proxy); model is selectable via input or `?model=` URL param
 - Python 3.10 compatibility (`NotRequired` via `typing_extensions`)
 - `examples/live/live.py`, `examples/live/live_async.py`, `examples/live/live_streaming.py`, `examples/live/live_raw.py`, `examples/live/live_stream_events.py` — interactive dialog scripts with `atexit` cleanup
@@ -150,6 +152,7 @@ e14ea7b docs: update AGENTS.md for v0.6.0 and Task 2 completion
 - **Session resume** — `Opencode.resume(session_id)` / `AsyncOpencode.resume()` reattach to a persisted session (survives process and server restarts), seed `SessionState` from `session_get()` and optionally switch the model; `examples/resume.py` shows the round-trip
 - **High-level session control and proactive failover** — `Session.export()` / `Opencode.import_session()`, `inbox_items()` / `steer_inbox()` / `cancel_inbox()`, `Session.usage()` (`SessionUsage` = context + limits + state), `delivery=` and `failover_model=` (switch model before prompting when Go usage meters reach `failover_threshold`, default 90%)
 - **ToolExecutor security presets** — `ToolExecutor.read_only(directory=None)` (local read tools only, optional root + sensitive-file guard) and `ToolExecutor.safe_dev(directory)` (in-root reads/edits + allowlisted dev shell commands, operator chains and dangerous commands rejected); deny-by-default
+- **Workflows** — `src/opencode/workflows.py` (re-exported from `opencode`): Pydantic contracts (`PlanStep`, `ImplementationPlan`, `ReviewIssue`, `ReviewVerdict`, `WorkflowConfig`, `WorkflowResult`), `CodePlanner`/`AsyncCodePlanner`, `CodeReviewer`/`AsyncCodeReviewer` and `DevWorkflow`/`AsyncDevWorkflow` with structured output, role-scoped permissions, review-driven retries, `on_stage` hook and summed cost; `examples/workflow_demo.py`
 
 ### Known issues to fix
 
