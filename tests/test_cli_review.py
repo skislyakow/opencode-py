@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 from opencode import ReviewIssue, ReviewVerdict
-from opencode.__main__ import main
+from opencode.__main__ import _parse_gitlab_mr_url, main
 
 PATCH = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x\n+y\n"
 APPROVED = ReviewVerdict(approved=True, summary="Looks good")
@@ -63,7 +66,9 @@ def _setup(
     return git_calls, reviewer_cls, fake_reviewer, ai_cls
 
 
-def test_one_shot_backward_compatibility(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_one_shot_backward_compatibility(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     seen: dict[str, object] = {}
     fake = MagicMock(return_value="Hello back")
 
@@ -73,7 +78,19 @@ def test_one_shot_backward_compatibility(monkeypatch: pytest.MonkeyPatch, capsys
         return fake(prompt)
 
     monkeypatch.setattr("opencode.__main__.opencode", fake_opencode)
-    main(["Hello", "--model", "opencode/big-pickle", "--auto-tools", "--keep", "-d", "/tmp", "-p", "4096"])
+    main(
+        [
+            "Hello",
+            "--model",
+            "opencode/big-pickle",
+            "--auto-tools",
+            "--keep",
+            "-d",
+            "/tmp",
+            "-p",
+            "4096",
+        ]
+    )
     assert seen == {
         "prompt": "Hello",
         "keep": True,
@@ -133,7 +150,9 @@ def test_review_formats(
         assert "Cost: $0.0123" in out
 
 
-def test_review_fail_on_levels(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_review_fail_on_levels(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     _setup(monkeypatch, git_outputs={("git", "diff", "--cached"): PATCH}, verdict=MINOR_ONLY)
     main(["review", "--staged", "--fail-on", "critical"])
     assert "APPROVED" in capsys.readouterr().out
@@ -187,3 +206,207 @@ def test_review_json_is_script_friendly(
     _setup(monkeypatch, git_outputs={("git", "diff", "--cached"): PATCH}, verdict=APPROVED)
     main(["review", "--staged", "-f", "json"])
     assert json.loads(capsys.readouterr().out)["approved"] is True
+
+
+class _FakeHttpxClient:
+    def __init__(self, handler: Any):
+        self.handler = handler
+        self.calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    def __enter__(self) -> _FakeHttpxClient:
+        return self
+
+    def __exit__(self, *args: object) -> bool:
+        return False
+
+    def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        self.calls.append((method, url, kwargs))
+        return self.handler(method, url, kwargs)
+
+
+def _response(method: str, url: str, *, status: int = 200, payload: Any = None) -> httpx.Response:
+    return httpx.Response(status, json=payload, request=httpx.Request(method, url))
+
+
+def _setup_gitlab(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Any,
+    *,
+    token: str | None = "glpat-test",
+    verdict: ReviewVerdict = APPROVED,
+) -> tuple[_FakeHttpxClient, list[list[str]], MagicMock, MagicMock]:
+    git_calls, _, fake_reviewer, ai_cls = _setup(monkeypatch, verdict=verdict)
+    client = _FakeHttpxClient(handler)
+    monkeypatch.setattr("opencode.__main__.httpx.Client", lambda **kwargs: client)
+    if token:
+        monkeypatch.setenv("GITLAB_TOKEN", token)
+    else:
+        monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+        monkeypatch.delenv("GL_TOKEN", raising=False)
+    return client, git_calls, fake_reviewer, ai_cls
+
+
+def test_parse_gitlab_mr_url_nested_groups() -> None:
+    host, project, iid = _parse_gitlab_mr_url(
+        "https://gitlab.example.com/org/team/subteam/project/-/merge_requests/42?tab=diffs#notes"
+    )
+    assert host == "https://gitlab.example.com"
+    assert project == "org%2Fteam%2Fsubteam%2Fproject"
+    assert iid == 42
+
+
+def test_gitlab_mr_diff_and_context(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def handler(method: str, url: str, kwargs: dict[str, Any]) -> httpx.Response:
+        if url.endswith("/merge_requests/42"):
+            return _response(
+                method, url, payload={"title": "Fix login", "description": "Closes #7"}
+            )
+        if url.endswith("/changes"):
+            return _response(
+                method,
+                url,
+                payload={
+                    "changes": [
+                        {
+                            "old_path": "app.py",
+                            "new_path": "app.py",
+                            "diff": "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x\n+y",
+                        },
+                        {
+                            "old_path": "new.txt",
+                            "new_path": "new.txt",
+                            "new_file": True,
+                            "diff": "@@ -0,0 +1 @@\n+hello",
+                        },
+                        {
+                            "old_path": "old.txt",
+                            "new_path": "old.txt",
+                            "deleted_file": True,
+                            "diff": "@@ -1 +0,0 @@\n-bye",
+                        },
+                    ]
+                },
+            )
+        return _response(method, url, status=404)
+
+    client, git_calls, fake_reviewer, _ = _setup_gitlab(monkeypatch, handler)
+    main(
+        [
+            "review",
+            "--mr",
+            "https://gitlab.example.com/org/team/subteam/project/-/merge_requests/42",
+            "-t",
+            "PR context",
+        ]
+    )
+    assert git_calls == []  # no local git needed
+    assert len(client.calls) == 2
+    assert client.calls[0][2]["headers"] == {"PRIVATE-TOKEN": "glpat-test"}
+    diff = fake_reviewer.review_diff.call_args.args[0]
+    assert "--- a/app.py\n+++ b/app.py" in diff
+    assert "--- /dev/null\n+++ b/new.txt" in diff
+    assert "--- a/old.txt\n+++ /dev/null" in diff
+    task = fake_reviewer.review_diff.call_args.kwargs["task"]
+    assert "PR context" in task
+    assert "MR title: Fix login" in task
+    assert "Closes #7" in task
+    assert "APPROVED" in capsys.readouterr().out
+
+
+def test_gitlab_mr_post_comment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def handler(method: str, url: str, kwargs: dict[str, Any]) -> httpx.Response:
+        if url.endswith("/merge_requests/7"):
+            return _response(method, url, payload={"title": "MR", "description": ""})
+        if url.endswith("/changes"):
+            return _response(
+                method,
+                url,
+                payload={
+                    "changes": [
+                        {"old_path": "a.py", "new_path": "a.py", "diff": "@@ -1 +1 @@\n-a\n+b"}
+                    ]
+                },
+            )
+        if url.endswith("/notes"):
+            return _response(method, url, status=201, payload={"id": 1})
+        return _response(method, url, status=404)
+
+    client, _, fake_reviewer, _ = _setup_gitlab(monkeypatch, handler, verdict=CRITICAL)
+    with pytest.raises(SystemExit) as exc:
+        main(
+            ["review", "--mr", "https://gl.test/g/p/-/merge_requests/7", "--post", "-f", "markdown"]
+        )
+    assert exc.value.code == 1
+    notes = [c for c in client.calls if c[0] == "POST" and c[1].endswith("/notes")]
+    assert len(notes) == 1
+    assert notes[0][2]["headers"] == {"PRIVATE-TOKEN": "glpat-test"}
+    assert "Division by zero" in notes[0][2]["json"]["body"]
+    assert "## Code Review" in notes[0][2]["json"]["body"]
+    assert fake_reviewer.review_diff.called
+
+
+def test_gitlab_mr_401_without_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def handler(method: str, url: str, kwargs: dict[str, Any]) -> httpx.Response:
+        return _response(method, url, status=401, payload={"message": "401 Unauthorized"})
+
+    client, _, _, ai_cls = _setup_gitlab(monkeypatch, handler, token=None)
+    with pytest.raises(SystemExit) as exc:
+        main(["review", "--mr", "https://gl.test/g/p/-/merge_requests/7"])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "GITLAB_TOKEN" in err
+    assert "read_api" in err
+    assert "PRIVATE-TOKEN" not in client.calls[0][2]["headers"]
+    ai_cls.assert_not_called()
+
+
+def test_gitlab_mr_diffs_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(method: str, url: str, kwargs: dict[str, Any]) -> httpx.Response:
+        if url.endswith("/merge_requests/3"):
+            return _response(method, url, payload={"title": "T", "description": "D"})
+        if url.endswith("/changes"):
+            return _response(method, url, status=404)
+        if url.endswith("/diffs"):
+            return _response(
+                method,
+                url,
+                payload=[{"old_path": "x.py", "new_path": "x.py", "diff": "@@ -1 +1 @@\n-1\n+2"}],
+            )
+        return _response(method, url, status=404)
+
+    client, _, fake_reviewer, _ = _setup_gitlab(monkeypatch, handler)
+    main(["review", "--mr", "https://gl.test/g/p/-/merge_requests/3"])
+    assert [c[1].rsplit("/", 1)[-1] for c in client.calls] == ["3", "changes", "diffs"]
+    assert "--- a/x.py" in fake_reviewer.review_diff.call_args.args[0]
+
+
+def test_diff_file_stdin_and_empty(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, _, fake_reviewer, ai_cls = _setup(monkeypatch)
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(read=lambda: PATCH))
+    main(["review", "--diff-file", "-"])
+    assert fake_reviewer.review_diff.call_args.args[0] == PATCH
+    assert "APPROVED" in capsys.readouterr().out
+
+    ai_cls.reset_mock()
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(read=lambda: "  \n"))
+    with pytest.raises(SystemExit) as exc:
+        main(["review", "--diff-file", "-"])
+    assert exc.value.code == 0
+    assert "No changes to review" in capsys.readouterr().out
+    ai_cls.assert_not_called()
+
+
+def test_diff_file_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    diff_path = tmp_path / "change.diff"
+    diff_path.write_text(PATCH)
+    _, _, fake_reviewer, _ = _setup(monkeypatch)
+    main(["review", "--diff-file", str(diff_path)])
+    assert fake_reviewer.review_diff.call_args.args[0] == PATCH

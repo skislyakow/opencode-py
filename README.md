@@ -211,7 +211,10 @@ Reviews a git diff with an isolated `CodeReviewer` session from `opencode.workfl
 opencode-py review                                 # uncommitted (git diff HEAD, falls back to --cached)
 opencode-py review --staged                        # staged changes (git diff --cached)
 opencode-py review --base origin/main              # PR/MR diff (git diff origin/main...HEAD)
-opencode-py review --base main -t "Add login" -m "opencode/big-pickle" -f markdown
+opencode-py review --diff-file changes.diff        # read diff from a file
+cat changes.diff | opencode-py review --diff-file - # read diff from stdin
+opencode-py review --mr "https://gitlab.com/org/team/repo/-/merge_requests/42"
+GITLAB_TOKEN=glpat-... opencode-py review --mr "https://gitlab.com/org/team/repo/-/merge_requests/42" --post
 opencode-py review --fail-on major -f json         # machine-readable report for scripts
 ```
 
@@ -219,13 +222,19 @@ opencode-py review --fail-on major -f json         # machine-readable report for
 |------|-------------|
 | `--staged` | Review `git diff --cached` |
 | `--base <ref>` | Review `git diff <ref>...HEAD` |
+| `--diff-file <path\|->` | Read a unified diff from a file or stdin (no git needed) |
+| `--mr <url>` | Review a GitLab Merge Request via REST API v4 (nested groups supported) |
+| `--post` | Post the markdown report as a note on the MR (requires `--mr`) |
 | `--task` / `-t` | Task / PR description for context |
 | `--model` / `-m` | Reviewer model (`WorkflowConfig(reviewer_model=...)`) |
 | `--directory` / `-d` | Repository directory (default: `.`) |
 | `--format` / `-f` | `text` (default), `json`, `markdown` |
 | `--fail-on` | `none`, `minor`, `major`, `critical` (default: `critical`) — exit `1` on matching issues or `approved=False` |
 
-An empty diff exits `0` without starting OpenCode; git errors exit `2`.
+For `--mr`, set `GITLAB_TOKEN` (or `GL_TOKEN`) with `read_api` scope, or `api` scope
+for `--post`; if unset, `glab auth token` is tried, then an unauthenticated request
+(public projects). `title` and `description` of the MR are added to the review
+context. An empty diff exits `0` without starting OpenCode; git/API errors exit `2`.
 
 GitHub Actions example:
 
@@ -249,6 +258,21 @@ GitHub Actions example:
   run: gh pr comment ${{ github.event.pull_request.number }} --body-file review.md
   env:
     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+GitLab CI example:
+
+```yaml
+ai-review:
+  stage: test
+  image: python:3.12
+  variables:
+    GITLAB_TOKEN: $CI_JOB_TOKEN  # or a project/personal token with api scope
+  script:
+    - pip install opencode-py
+    - opencode-py review --mr "$CI_MERGE_REQUEST_PROJECT_URL/-/merge_requests/$CI_MERGE_REQUEST_IID" --post --fail-on major
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 ```
 
 ## Client library reference

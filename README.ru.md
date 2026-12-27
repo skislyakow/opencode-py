@@ -207,7 +207,10 @@ python -m opencode --model "opencode/big-pickle" "Hello"
 opencode-py review                                 # незакоммиченные (git diff HEAD, затем --cached)
 opencode-py review --staged                        # проиндексированные (git diff --cached)
 opencode-py review --base origin/main              # дифф PR/MR (git diff origin/main...HEAD)
-opencode-py review --base main -t "Добавить логин" -m "opencode/big-pickle" -f markdown
+opencode-py review --diff-file changes.diff        # готовый дифф из файла
+cat changes.diff | opencode-py review --diff-file - # готовый дифф из stdin
+opencode-py review --mr "https://gitlab.com/org/team/repo/-/merge_requests/42"
+GITLAB_TOKEN=glpat-... opencode-py review --mr "https://gitlab.com/org/team/repo/-/merge_requests/42" --post
 opencode-py review --fail-on major -f json         # машиночитаемый отчёт для скриптов
 ```
 
@@ -215,13 +218,19 @@ opencode-py review --fail-on major -f json         # машиночитаемы�
 |------|----------|
 | `--staged` | Ревью `git diff --cached` |
 | `--base <ref>` | Ревью `git diff <ref>...HEAD` |
+| `--diff-file <path\|->` | Готовый unified diff из файла или stdin (git не нужен) |
+| `--mr <url>` | Ревью GitLab Merge Request через REST API v4 (вложенные группы поддерживаются) |
+| `--post` | Опубликовать Markdown-отчёт комментарием в MR (требует `--mr`) |
 | `--task` / `-t` | Описание задачи / PR для контекста |
 | `--model` / `-m` | Модель ревьюера (`WorkflowConfig(reviewer_model=...)`) |
 | `--directory` / `-d` | Директория репозитория (по умолчанию `.`) |
 | `--format` / `-f` | `text` (по умолчанию), `json`, `markdown` |
 | `--fail-on` | `none`, `minor`, `major`, `critical` (по умолчанию `critical`) — exit `1` при замечаниях этого уровня и выше или `approved=False` |
 
-Пустой дифф завершается с кодом `0` без запуска OpenCode; ошибки `git` — с кодом `2`.
+Для `--mr` задайте `GITLAB_TOKEN` (или `GL_TOKEN`) с правами `read_api`, либо `api`
+для `--post`; если токен не задан, пробуется `glab auth token`, затем запрос без
+токена (для публичных проектов). Заголовок и описание MR добавляются в контекст
+ревьюера. Пустой дифф завершается с кодом `0` без запуска OpenCode; ошибки `git`/API — с кодом `2`.
 
 Пример интеграции с GitHub Actions:
 
@@ -245,6 +254,21 @@ opencode-py review --fail-on major -f json         # машиночитаемы�
   run: gh pr comment ${{ github.event.pull_request.number }} --body-file review.md
   env:
     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+Пример для GitLab CI:
+
+```yaml
+ai-review:
+  stage: test
+  image: python:3.12
+  variables:
+    GITLAB_TOKEN: $CI_JOB_TOKEN  # или токен с правами api
+  script:
+    - pip install opencode-py
+    - opencode-py review --mr "$CI_MERGE_REQUEST_PROJECT_URL/-/merge_requests/$CI_MERGE_REQUEST_IID" --post --fail-on major
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 ```
 
 ## Справочник клиентской библиотеки

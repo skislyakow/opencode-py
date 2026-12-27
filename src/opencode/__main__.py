@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+import httpx
 
 from opencode import Opencode, opencode
 from opencode.workflows import CodeReviewer, ReviewVerdict, WorkflowConfig
@@ -44,6 +49,13 @@ def _build_review_parser() -> argparse.ArgumentParser:
         "--staged", action="store_true", help="Review staged changes (git diff --cached)"
     )
     parser.add_argument("--base", help="Review changes relative to a ref (git diff <ref>...HEAD)")
+    parser.add_argument(
+        "--diff-file", help="Read diff from a file, or '-' for stdin (instead of git)"
+    )
+    parser.add_argument("--mr", help="GitLab Merge Request URL to review")
+    parser.add_argument(
+        "--post", action="store_true", help="Post the markdown review to the GitLab MR"
+    )
     parser.add_argument("--task", "-t", help="Task / PR description for context")
     parser.add_argument("--model", "-m", help="Reviewer model as provider/model")
     parser.add_argument("--directory", "-d", default=".", help="Repository directory (default: .)")
@@ -86,6 +98,125 @@ def _read_diff(directory: Path, *, staged: bool, base: str | None) -> str:
     except (OSError, subprocess.CalledProcessError):
         return _run_git(directory, "diff", "--cached")
     return proc.stdout or _run_git(directory, "diff", "--cached")
+
+
+def _parse_gitlab_mr_url(url: str) -> tuple[str, str, int]:
+    """Return ``(origin, url-encoded project path, MR iid)`` for a GitLab MR URL."""
+    parts = urlsplit(url.strip())
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise ValueError(
+            "Invalid GitLab MR URL (expected https://<host>/.../-/merge_requests/<iid>)"
+        )
+    segments = [s for s in parts.path.split("/") if s]
+    try:
+        marker = segments.index("-")
+    except ValueError as exc:
+        raise ValueError("Invalid GitLab MR URL: missing '/-/merge_requests/<iid>'") from exc
+    if (
+        marker < 2
+        or segments[marker + 1 : marker + 2] != ["merge_requests"]
+        or len(segments) < marker + 3
+    ):
+        raise ValueError("Invalid GitLab MR URL: missing '/-/merge_requests/<iid>'")
+    try:
+        iid = int(segments[marker + 2])
+    except ValueError as exc:
+        raise ValueError("Invalid GitLab MR iid") from exc
+    return f"{parts.scheme}://{parts.netloc}", quote("/".join(segments[:marker]), safe=""), iid
+
+
+def _gitlab_token() -> str | None:
+    token = os.environ.get("GITLAB_TOKEN") or os.environ.get("GL_TOKEN")
+    if token and token.strip():
+        return token.strip()
+    try:
+        proc = subprocess.run(["glab", "auth", "token"], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return proc.stdout.strip() or None
+
+
+def _gitlab_call(
+    client: httpx.Client,
+    method: str,
+    url: str,
+    token: str | None,
+    *,
+    json_body: dict[str, str] | None = None,
+    allow_404: bool = False,
+) -> httpx.Response | None:
+    headers = {"PRIVATE-TOKEN": token} if token else {}
+    try:
+        response = client.request(method, url, headers=headers, json=json_body)
+        if allow_404 and response.status_code == 404:
+            return None
+        if response.status_code in (401, 403):
+            scope = "api" if method == "POST" else "read_api"
+            print(
+                f"GitLab authentication failed ({response.status_code}). "
+                f"Set GITLAB_TOKEN (or GL_TOKEN) with '{scope}' scope, "
+                "or authenticate via 'glab auth login'.",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        print(f"GitLab API request failed: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    return response
+
+
+def _gitlab_unified_diff(changes: list[dict[str, Any]]) -> str:
+    chunks: list[str] = []
+    for change in changes:
+        old_path = change.get("old_path") or change.get("new_path") or ""
+        new_path = change.get("new_path") or old_path
+        old_header = "/dev/null" if change.get("new_file") else f"a/{old_path}"
+        new_header = "/dev/null" if change.get("deleted_file") else f"b/{new_path}"
+        lines: list[str] = []
+        seen_hunk = False
+        for line in (change.get("diff") or "").splitlines():
+            if not seen_hunk and (line.startswith("--- ") or line.startswith("+++ ")):
+                continue
+            if line.startswith("@@"):
+                seen_hunk = True
+            lines.append(line)
+        chunk = f"diff --git a/{old_path} b/{new_path}\n--- {old_header}\n+++ {new_header}"
+        if lines:
+            chunk += "\n" + "\n".join(lines)
+        chunks.append(chunk)
+    return "\n".join(chunks)
+
+
+def _fetch_gitlab_mr(mr_url: str, task: str | None) -> tuple[str, str, str, str | None]:
+    try:
+        host, project, iid = _parse_gitlab_mr_url(mr_url)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2) from exc
+    base = f"{host}/api/v4/projects/{project}/merge_requests/{iid}"
+    token = _gitlab_token()
+    with httpx.Client(timeout=30.0) as client:
+        info_resp = _gitlab_call(client, "GET", base, token)
+        assert info_resp is not None
+        info = info_resp.json()
+        changes_resp = _gitlab_call(client, "GET", f"{base}/changes", token, allow_404=True)
+        payload = changes_resp.json() if changes_resp is not None else {}
+        if isinstance(payload, dict) and "changes" in payload:
+            changes = payload["changes"]
+        else:
+            diffs_resp = _gitlab_call(client, "GET", f"{base}/diffs", token)
+            assert diffs_resp is not None
+            changes = diffs_resp.json()
+    title = f"MR title: {info['title']}" if info.get("title") else ""
+    description = f"MR description:\n{info['description']}" if info.get("description") else ""
+    parts = [p for p in (task, title, description) if p]
+    return _gitlab_unified_diff(changes), "\n\n".join(parts), f"{base}/notes", token
+
+
+def _post_gitlab_note(notes_url: str, token: str | None, body: str) -> None:
+    with httpx.Client(timeout=30.0) as client:
+        _gitlab_call(client, "POST", notes_url, token, json_body={"body": body})
 
 
 def _format_text(verdict: ReviewVerdict, cost: float) -> str:
@@ -167,27 +298,52 @@ def _prompt_main(argv: list[str]) -> None:
 
 def _review_main(argv: list[str]) -> None:
     args = _build_review_parser().parse_args(argv)
+    if args.mr and args.diff_file:
+        print("--mr and --diff-file cannot be combined", file=sys.stderr)
+        raise SystemExit(2)
+    if args.post and not args.mr:
+        print("--post requires --mr <url>", file=sys.stderr)
+        raise SystemExit(2)
+
     directory = Path(args.directory).expanduser().resolve()
     if not directory.is_dir():
         print(f"Not a directory: {directory}", file=sys.stderr)
         raise SystemExit(2)
 
-    diff = _read_diff(directory, staged=args.staged, base=args.base)
+    notes_url: str | None = None
+    token: str | None = None
+    if args.mr:
+        diff, task_context, notes_url, token = _fetch_gitlab_mr(args.mr, args.task)
+    elif args.diff_file is not None:
+        try:
+            diff = sys.stdin.read() if args.diff_file == "-" else Path(args.diff_file).read_text()
+        except OSError as exc:
+            print(f"Cannot read diff: {exc}", file=sys.stderr)
+            raise SystemExit(2) from exc
+        task_context = args.task or ""
+    else:
+        diff = _read_diff(directory, staged=args.staged, base=args.base)
+        task_context = args.task or ""
+
     if not diff.strip():
         print("No changes to review.")
         raise SystemExit(0)
 
     with Opencode(directory=str(directory)) as ai:
         reviewer = CodeReviewer(ai, config=WorkflowConfig(reviewer_model=args.model))
-        verdict = reviewer.review_diff(diff, task=args.task or "", directory=directory)
+        verdict = reviewer.review_diff(diff, task=task_context, directory=directory)
         cost = sum(s.status().cost for s in reviewer.sessions)
 
+    report = _format_markdown(verdict, cost)
     if args.format == "json":
         print(verdict.model_dump_json(indent=2))
     elif args.format == "markdown":
-        print(_format_markdown(verdict, cost))
+        print(report)
     else:
         print(_format_text(verdict, cost))
+
+    if args.post and notes_url is not None:
+        _post_gitlab_note(notes_url, token, report)
 
     if _should_fail(verdict, args.fail_on):
         raise SystemExit(1)

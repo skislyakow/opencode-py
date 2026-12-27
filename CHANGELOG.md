@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.7.1 (unreleased)
+## 1.8.0 (unreleased)
+
+- feat(cli): `opencode-py review --diff-file <path|->` reads a unified diff from a file or stdin; `--mr <url>` reviews a GitLab Merge Request (nested groups, REST API v4 via `httpx`, `GITLAB_TOKEN`/`GL_TOKEN`/`glab auth token`, `/changes` with `/diffs` fallback, MR title/description as task context); `--post` publishes the markdown report as an MR note
+- docs: GitLab MR examples and GitLab CI snippet in both READMEs
+- test: 185 unit tests (URL parsing, unified diff assembly, `--post`, 401/403, `--diff-file -`)
+
+## 1.7.1 (2026-12-27)
 
 - feat(cli): `opencode-py review` subcommand using `CodeReviewer` — `--staged`, `--base <ref>`, `--task`, `--model`, `--directory`, `--format text|json|markdown`, `--fail-on none|minor|major|critical`; empty diff exits 0 without starting OpenCode, git errors exit 2; one-shot `opencode-py "prompt"` and its flags stay backward compatible
 - chore(pyproject): update package description (workflows, MCP, structured outputs)
