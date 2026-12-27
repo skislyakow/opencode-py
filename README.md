@@ -203,6 +203,54 @@ python -m opencode "Explain dependency injection"
 python -m opencode --model "opencode/big-pickle" "Hello"
 ```
 
+### `opencode-py review` — CI code review
+
+Reviews a git diff with an isolated `CodeReviewer` session from `opencode.workflows`:
+
+```bash
+opencode-py review                                 # uncommitted (git diff HEAD, falls back to --cached)
+opencode-py review --staged                        # staged changes (git diff --cached)
+opencode-py review --base origin/main              # PR/MR diff (git diff origin/main...HEAD)
+opencode-py review --base main -t "Add login" -m "opencode/big-pickle" -f markdown
+opencode-py review --fail-on major -f json         # machine-readable report for scripts
+```
+
+| Flag | Description |
+|------|-------------|
+| `--staged` | Review `git diff --cached` |
+| `--base <ref>` | Review `git diff <ref>...HEAD` |
+| `--task` / `-t` | Task / PR description for context |
+| `--model` / `-m` | Reviewer model (`WorkflowConfig(reviewer_model=...)`) |
+| `--directory` / `-d` | Repository directory (default: `.`) |
+| `--format` / `-f` | `text` (default), `json`, `markdown` |
+| `--fail-on` | `none`, `minor`, `major`, `critical` (default: `critical`) — exit `1` on matching issues or `approved=False` |
+
+An empty diff exits `0` without starting OpenCode; git errors exit `2`.
+
+GitHub Actions example:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: actions/setup-python@v5
+  with:
+    python-version: "3.12"
+- run: pip install opencode-py
+- name: AI code review
+  env:
+    OPENCODE_SERVER_PASSWORD: ${{ secrets.OPENCODE_SERVER_PASSWORD }}
+  run: |
+    opencode-py review --base origin/${{ github.base_ref }} \
+      -t "${{ github.event.pull_request.title }}" \
+      -f markdown --fail-on critical >> review.md
+- name: Post review comment
+  if: always()
+  run: gh pr comment ${{ github.event.pull_request.number }} --body-file review.md
+  env:
+    GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
 ## Client library reference
 
 ### One-shot (spawns server, asks, cleans up)

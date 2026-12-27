@@ -199,6 +199,54 @@ python -m opencode "Explain dependency injection"
 python -m opencode --model "opencode/big-pickle" "Hello"
 ```
 
+### `opencode-py review` — ревью кода в CI
+
+Проверяет git-дифф в изолированной сессии `CodeReviewer` из `opencode.workflows`:
+
+```bash
+opencode-py review                                 # незакоммиченные (git diff HEAD, затем --cached)
+opencode-py review --staged                        # проиндексированные (git diff --cached)
+opencode-py review --base origin/main              # дифф PR/MR (git diff origin/main...HEAD)
+opencode-py review --base main -t "Добавить логин" -m "opencode/big-pickle" -f markdown
+opencode-py review --fail-on major -f json         # машиночитаемый отчёт для скриптов
+```
+
+| Флаг | Описание |
+|------|----------|
+| `--staged` | Ревью `git diff --cached` |
+| `--base <ref>` | Ревью `git diff <ref>...HEAD` |
+| `--task` / `-t` | Описание задачи / PR для контекста |
+| `--model` / `-m` | Модель ревьюера (`WorkflowConfig(reviewer_model=...)`) |
+| `--directory` / `-d` | Директория репозитория (по умолчанию `.`) |
+| `--format` / `-f` | `text` (по умолчанию), `json`, `markdown` |
+| `--fail-on` | `none`, `minor`, `major`, `critical` (по умолчанию `critical`) — exit `1` при замечаниях этого уровня и выше или `approved=False` |
+
+Пустой дифф завершается с кодом `0` без запуска OpenCode; ошибки `git` — с кодом `2`.
+
+Пример интеграции с GitHub Actions:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: actions/setup-python@v5
+  with:
+    python-version: "3.12"
+- run: pip install opencode-py
+- name: AI code review
+  env:
+    OPENCODE_SERVER_PASSWORD: ${{ secrets.OPENCODE_SERVER_PASSWORD }}
+  run: |
+    opencode-py review --base origin/${{ github.base_ref }} \
+      -t "${{ github.event.pull_request.title }}" \
+      -f markdown --fail-on critical >> review.md
+- name: Опубликовать комментарий
+  if: always()
+  run: gh pr comment ${{ github.event.pull_request.number }} --body-file review.md
+  env:
+    GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
 ## Справочник клиентской библиотеки
 
 ### One-shot (запускает сервер, спрашивает, закрывает)

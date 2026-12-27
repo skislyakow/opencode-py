@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.7.0 (unreleased)
+## 1.7.1 (unreleased)
+
+- feat(cli): `opencode-py review` subcommand using `CodeReviewer` — `--staged`, `--base <ref>`, `--task`, `--model`, `--directory`, `--format text|json|markdown`, `--fail-on none|minor|major|critical`; empty diff exits 0 without starting OpenCode, git errors exit 2; one-shot `opencode-py "prompt"` and its flags stay backward compatible
+- chore(pyproject): update package description (workflows, MCP, structured outputs)
+- docs: CLI review reference and GitHub Actions example in both READMEs
+- test: 178 unit tests (CLI compatibility, flags, formats, exit codes)
+
+## 1.7.0 (2026-12-27)
 
 - feat(workflows): new `opencode.workflows` module (re-exported from `opencode`) — deterministic Planner → Coder → Reviewer loop with Pydantic contracts (`PlanStep`, `ImplementationPlan`, `ReviewIssue`, `ReviewVerdict`, `WorkflowConfig`, `WorkflowResult`), `CodePlanner`/`AsyncCodePlanner`, `CodeReviewer`/`AsyncCodeReviewer`, `DevWorkflow`/`AsyncDevWorkflow`, role-scoped permissions (`read_only`/`safe_dev`), review-driven retries, `on_stage` hook and summed cost
 - docs/examples: "Workflows" sections in both READMEs and `examples/workflow_demo.py`

@@ -1,7 +1,7 @@
 [project]
 name = "opencode-py"
-version = "1.7.0"
-description = "Python SDK for Opencode — the open source AI coding agent"
+version = "1.7.1"
+description = "Python SDK for Opencode — workflows (Planner -> Coder -> Reviewer), MCP bridge, structured outputs and typed v2 API"
 readme = "README.md"
 long_description_content_type = "text/markdown"
 license = { text = "MIT" }
