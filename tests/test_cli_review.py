@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -147,9 +148,12 @@ def test_review_formats(
         assert "| critical | app.py | 4 | Division by zero | Guard denominator |" in out
         assert "$0.0123" in out
     else:
-        assert "[critical] app.py:4 — Division by zero" in out
-        assert "Suggestion: Guard denominator" in out
+        assert "❌ CHANGES REQUESTED" in out
+        assert "[CRITICAL] app.py:4" in out
+        assert "Division by zero" in out
+        assert "→ Guard denominator" in out
         assert "Cost: $0.0123" in out
+        assert "1 critical" in out
 
 
 def test_review_fail_on_levels(
@@ -445,3 +449,39 @@ def test_gitlab_404_without_token_hints_scope(
     assert "private" in err
     assert "GITLAB_TOKEN" in err
     ai_cls.assert_not_called()
+
+
+def test_markdown_auto_formats_in_tty_but_raw_with_raw_or_post(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    _setup(
+        monkeypatch,
+        git_outputs={("git", "diff", "--cached"): PATCH},
+        verdict=CRITICAL,
+    )
+
+    main(["review", "--staged", "-f", "markdown", "--fail-on", "none"])
+    out = capsys.readouterr().out
+    assert "| Severity |" not in out
+    assert "[CRITICAL] app.py:4" in re.sub(r"\033\[[0-9;]*m", "", out)
+    assert "\033[" in out  # ANSI colors enabled in a TTY
+
+    main(["review", "--staged", "-f", "markdown", "--raw", "--fail-on", "none"])
+    out = capsys.readouterr().out
+    assert "| Severity |" in out
+    assert "\033[" not in out
+
+
+def test_progress_lines_in_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _setup(monkeypatch, git_outputs={("git", "diff", "--cached"): PATCH})
+    main(["review", "--staged"])
+    captured = capsys.readouterr()
+    assert "Fetched diff" in captured.err
+    assert "Reviewing with opencode/big-pickle..." in captured.err
+    assert "Done in" in captured.err
+    assert "Fetched diff" not in captured.out

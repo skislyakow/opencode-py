@@ -225,7 +225,15 @@ opencode-py review --fail-on major -f json         # машиночитаемы�
 | `--model` / `-m` | Модель ревьюера (`WorkflowConfig(reviewer_model=...)`) |
 | `--directory` / `-d` | Директория репозитория (по умолчанию `.`) |
 | `--format` / `-f` | `text` (по умолчанию), `json`, `markdown` |
+| `--raw` | Выводить сырой markdown даже в терминале |
 | `--fail-on` | `none`, `minor`, `major`, `critical` (по умолчанию `critical`) — exit `1` при замечаниях этого уровня и выше или `approved=False` |
+
+`-f text` формирует читаемый отчёт для терминала: цвета по уровню (только при TTY,
+уважает `NO_COLOR`), перенос описаний, предложения, сводка по уровням, стоимость и
+время выполнения. `-f markdown` остаётся сырым Markdown при перенаправлении в
+файл/pipe или с `--post`; в интерактивном терминале форматируется как `text`, если
+не задан `--raw`. Строки прогресса идут в `stderr`, поэтому `stdout` остаётся чистым
+для `-f json` / `-f markdown`.
 
 Для `--mr` задайте `GITLAB_TOKEN` (или `GL_TOKEN`) с правами `read_api`, либо `api`
 для `--post`; если токен не задан, пробуются `glab auth token` и

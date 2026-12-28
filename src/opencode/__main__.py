@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
+import textwrap
+import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -62,6 +66,9 @@ def _build_review_parser() -> argparse.ArgumentParser:
     parser.add_argument("--directory", "-d", default=".", help="Repository directory (default: .)")
     parser.add_argument(
         "--format", "-f", choices=("text", "json", "markdown"), default="text", help="Output format"
+    )
+    parser.add_argument(
+        "--raw", action="store_true", help="Force raw markdown output even in a terminal"
     )
     parser.add_argument(
         "--fail-on",
@@ -243,22 +250,90 @@ def _post_gitlab_note(notes_url: str, token: str | None, body: str) -> None:
         _gitlab_call(client, "POST", notes_url, token, json_body={"body": body})
 
 
-def _format_text(verdict: ReviewVerdict, cost: float) -> str:
+_SEVERITY_COLOR = {
+    "critical": "\033[31m",
+    "major": "\033[33m",
+    "minor": "\033[90m",
+}
+_RESET = "\033[0m"
+_BOLD = "\033[1m"
+_OK = "\033[32m"
+
+
+def _format_duration(seconds: float) -> str:
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    return f"{int(seconds // 60)}m{int(seconds % 60):02d}s"
+
+
+def _progress(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def _color_enabled() -> bool:
+    return (
+        sys.stdout.isatty()
+        and not os.environ.get("NO_COLOR")
+        and os.environ.get("TERM") != "dumb"
+    )
+
+
+def _paint(code: str, text: str, enabled: bool) -> str:
+    return f"{code}{text}{_RESET}" if enabled else text
+
+
+def _format_console(
+    verdict: ReviewVerdict,
+    cost: float,
+    *,
+    elapsed: float | None = None,
+    width: int | None = None,
+) -> str:
+    use_color = _color_enabled()
+    cols = max(60, min(width or shutil.get_terminal_size((100, 24)).columns, 110))
+    status = "✅ APPROVED" if verdict.approved else "❌ CHANGES REQUESTED"
     lines = [
-        "Review: " + ("APPROVED" if verdict.approved else "CHANGES REQUESTED"),
-        verdict.summary,
+        _paint(_OK if verdict.approved else "\033[31m", status, use_color),
+        "",
+        textwrap.fill(verdict.summary, width=cols),
+        "",
     ]
+    counts = Counter(issue.severity for issue in verdict.issues)
     if verdict.issues:
-        lines.append("")
-        lines.append(f"Issues ({len(verdict.issues)}):")
+        lines.append(_paint(_BOLD, f"Findings ({len(verdict.issues)}):", use_color))
         for issue in verdict.issues:
             location = f"{issue.file}:{issue.line}" if issue.line else issue.file
-            lines.append(f"  [{issue.severity}] {location} — {issue.description}")
+            tag = _paint(
+                _SEVERITY_COLOR.get(issue.severity, ""), f"[{issue.severity.upper()}]", use_color
+            )
+            lines.append("")
+            lines.append(f"  {tag} {location}")
+            lines.append(
+                textwrap.fill(
+                    issue.description,
+                    width=cols - 4,
+                    initial_indent="    ",
+                    subsequent_indent="    ",
+                )
+            )
             if issue.suggestion:
-                lines.append(f"    Suggestion: {issue.suggestion}")
+                lines.append(
+                    textwrap.fill(
+                        "→ " + issue.suggestion,
+                        width=cols - 4,
+                        initial_indent="    ",
+                        subsequent_indent="    ",
+                    )
+                )
     else:
-        lines.append("No issues.")
-    lines.append(f"Cost: ${cost:.4f}")
+        lines.append("No issues found.")
+    footer = f"Cost: ${cost:.4f}"
+    if elapsed is not None:
+        footer += f"  •  {_format_duration(elapsed)}"
+    ordered = sorted(counts.items(), key=lambda kv: -SEVERITY_RANK.get(kv[0], 0))
+    if ordered:
+        footer += "  •  " + ", ".join(f"{n} {s}" for s, n in ordered)
+    lines.extend(["", footer])
     return "\n".join(lines)
 
 
@@ -334,6 +409,7 @@ def _review_main(argv: list[str]) -> None:
         print(f"Not a directory: {directory}", file=sys.stderr)
         raise SystemExit(2)
 
+    started = time.monotonic()
     notes_url: str | None = None
     token: str | None = None
     if args.mr:
@@ -353,23 +429,28 @@ def _review_main(argv: list[str]) -> None:
         print("No changes to review.")
         raise SystemExit(0)
 
+    model = args.model or DEFAULT_REVIEW_MODEL
+    _progress(f"Fetched diff ({len(diff.splitlines())} lines, {len(diff) / 1024:.1f} KB)")
+    _progress(f"Reviewing with {model}...")
+
     # Do not pass directory to Opencode(): client-level location[directory] is
     # also injected into GET /api/event and can prevent session events from
     # reaching the SSE watch. CodeReviewer scopes the session and permissions.
     with Opencode() as ai:
-        reviewer = CodeReviewer(
-            ai, config=WorkflowConfig(reviewer_model=args.model or DEFAULT_REVIEW_MODEL)
-        )
+        reviewer = CodeReviewer(ai, config=WorkflowConfig(reviewer_model=model))
         verdict = reviewer.review_diff(diff, task=task_context, directory=directory)
         cost = sum(s.status().cost for s in reviewer.sessions)
+
+    elapsed = time.monotonic() - started
+    _progress(f"Done in {_format_duration(elapsed)}")
 
     report = _format_markdown(verdict, cost)
     if args.format == "json":
         print(verdict.model_dump_json(indent=2))
-    elif args.format == "markdown":
+    elif args.format == "markdown" and (args.post or args.raw or not sys.stdout.isatty()):
         print(report)
     else:
-        print(_format_text(verdict, cost))
+        print(_format_console(verdict, cost, elapsed=elapsed))
 
     if args.post and notes_url is not None:
         _post_gitlab_note(notes_url, token, report)

@@ -229,7 +229,14 @@ opencode-py review --fail-on major -f json         # machine-readable report for
 | `--model` / `-m` | Reviewer model (`WorkflowConfig(reviewer_model=...)`) |
 | `--directory` / `-d` | Repository directory (default: `.`) |
 | `--format` / `-f` | `text` (default), `json`, `markdown` |
+| `--raw` | Force raw markdown even when printing to a terminal |
 | `--fail-on` | `none`, `minor`, `major`, `critical` (default: `critical`) — exit `1` on matching issues or `approved=False` |
+
+`-f text` renders a readable terminal report with severity colors (TTY only, respects
+`NO_COLOR`), wrapped descriptions, suggestions, severity counts, cost and elapsed time.
+`-f markdown` stays raw Markdown when piped, redirected or used with `--post`; in an
+interactive terminal it is auto-formatted like `text` unless `--raw` is passed.
+Progress lines go to `stderr`, so `stdout` stays clean for `-f json` / `-f markdown`.
 
 For `--mr`, set `GITLAB_TOKEN` (or `GL_TOKEN`) with `read_api` scope, or `api` scope
 for `--post`; if unset, `glab auth token` / `glab config get token --host <host>` are

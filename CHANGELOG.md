@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.8.1 (unreleased)
+## 1.8.2 (unreleased)
+
+- feat(cli): readable terminal output for `opencode-py review` — `_format_console` with severity-colored tags (TTY only, `NO_COLOR` respected), wrapped descriptions/suggestions, severity counts, cost and elapsed time; `-f markdown` auto-formats in an interactive terminal while staying raw for pipes, `--post` and `--raw` (`stdout` clean for `-f json`/`-f markdown`); progress lines now go to `stderr`
+- docs: describe console formatting, `--raw` and stderr progress in both READMEs
+- test: 189 unit tests
+
+## 1.8.1 (2026-12-28)
 
 - fix(cli): GitLab token resolution no longer mistakes `glab auth` help text for a token; adds `glab config get token --host <host>` fallback and clear 404/401/403 hints about `GITLAB_TOKEN` scope
 - fix(cli): `opencode-py review` uses `opencode/big-pickle` as the default reviewer model and does not inject client-level `directory` (which prevented `/api/event` from receiving session events and caused hangs)
