@@ -475,6 +475,36 @@ def test_markdown_auto_formats_in_tty_but_raw_with_raw_or_post(
     assert "\033[" not in out
 
 
+def test_console_inline_code_has_no_op_artifact(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    verdict = ReviewVerdict(
+        approved=True,
+        summary="Проверка `SecretStr` и `if not value:`",
+        issues=[
+            ReviewIssue(
+                severity="minor",
+                file="03_field_post_validators.py",
+                line=90,
+                description="Проверка `if not value:` на `SecretStr` зависит от `__len__`",
+                suggestion="Использовать `get_secret_value()`",
+            )
+        ],
+    )
+    _setup(monkeypatch, git_outputs={("git", "diff", "--cached"): PATCH}, verdict=verdict)
+    main(["review", "--staged", "-f", "text", "--fail-on", "none"])
+    out = capsys.readouterr().out
+    assert "_OP" not in out
+    assert "`" not in out
+    assert "SecretStr" in out
+    assert "if not value:" in out
+    assert "get_secret_value()" in out
+
+    # Raw markdown keeps original backticks for PR comments.
+    main(["review", "--staged", "-f", "markdown", "--raw", "--fail-on", "none"])
+    assert "`SecretStr`" in capsys.readouterr().out
+
+
 def test_progress_lines_in_stderr(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

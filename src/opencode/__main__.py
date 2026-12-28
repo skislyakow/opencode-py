@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -278,6 +279,14 @@ def _color_enabled() -> bool:
     )
 
 
+_INLINE_CODE = re.compile(r"`([^`]+)`")
+
+
+def _plain_text(text: str) -> str:
+    """Strip inline-code backticks for terminal rendering without placeholder tokens."""
+    return _INLINE_CODE.sub(r"\1", text)
+
+
 def _paint(code: str, text: str, enabled: bool) -> str:
     return f"{code}{text}{_RESET}" if enabled else text
 
@@ -295,7 +304,7 @@ def _format_console(
     lines = [
         _paint(_OK if verdict.approved else "\033[31m", status, use_color),
         "",
-        textwrap.fill(verdict.summary, width=cols),
+        textwrap.fill(_plain_text(verdict.summary), width=cols),
         "",
     ]
     counts = Counter(issue.severity for issue in verdict.issues)
@@ -310,7 +319,7 @@ def _format_console(
             lines.append(f"  {tag} {location}")
             lines.append(
                 textwrap.fill(
-                    issue.description,
+                    _plain_text(issue.description),
                     width=cols - 4,
                     initial_indent="    ",
                     subsequent_indent="    ",
@@ -319,7 +328,7 @@ def _format_console(
             if issue.suggestion:
                 lines.append(
                     textwrap.fill(
-                        "→ " + issue.suggestion,
+                        "→ " + _plain_text(issue.suggestion),
                         width=cols - 4,
                         initial_indent="    ",
                         subsequent_indent="    ",

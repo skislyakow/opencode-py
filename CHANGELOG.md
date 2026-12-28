@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.8.2 (unreleased)
+## 1.8.3 (unreleased)
+
+- fix(cli): strip inline-code backticks in terminal review output via `_plain_text()` (no placeholder tokens, so no `_OP`-style artifacts from formatting); raw markdown (`--raw`, `--post`, pipe) and JSON keep the original verdict text
+- test: 190 unit tests (inline-code rendering without artifacts)
+
+## 1.8.2 (2026-12-28)
 
 - feat(cli): readable terminal output for `opencode-py review` — `_format_console` with severity-colored tags (TTY only, `NO_COLOR` respected), wrapped descriptions/suggestions, severity counts, cost and elapsed time; `-f markdown` auto-formats in an interactive terminal while staying raw for pipes, `--post` and `--raw` (`stdout` clean for `-f json`/`-f markdown`); progress lines now go to `stderr`
 - docs: describe console formatting, `--raw` and stderr progress in both READMEs
