@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.8.0 (unreleased)
+## 1.8.1 (unreleased)
+
+- fix(cli): GitLab token resolution no longer mistakes `glab auth` help text for a token; adds `glab config get token --host <host>` fallback and clear 404/401/403 hints about `GITLAB_TOKEN` scope
+- fix(cli): `opencode-py review` uses `opencode/big-pickle` as the default reviewer model and does not inject client-level `directory` (which prevented `/api/event` from receiving session events and caused hangs)
+- docs: document the default reviewer model and `glab config get token` fallback
+- test: 187 unit tests
+
+## 1.8.0 (2026-12-28)
 
 - feat(cli): `opencode-py review --diff-file <path|->` reads a unified diff from a file or stdin; `--mr <url>` reviews a GitLab Merge Request (nested groups, REST API v4 via `httpx`, `GITLAB_TOKEN`/`GL_TOKEN`/`glab auth token`, `/changes` with `/diffs` fallback, MR title/description as task context); `--post` publishes the markdown report as an MR note
 - docs: GitLab MR examples and GitLab CI snippet in both READMEs

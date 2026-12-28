@@ -232,9 +232,11 @@ opencode-py review --fail-on major -f json         # machine-readable report for
 | `--fail-on` | `none`, `minor`, `major`, `critical` (default: `critical`) — exit `1` on matching issues or `approved=False` |
 
 For `--mr`, set `GITLAB_TOKEN` (or `GL_TOKEN`) with `read_api` scope, or `api` scope
-for `--post`; if unset, `glab auth token` is tried, then an unauthenticated request
-(public projects). `title` and `description` of the MR are added to the review
-context. An empty diff exits `0` without starting OpenCode; git/API errors exit `2`.
+for `--post`; if unset, `glab auth token` / `glab config get token --host <host>` are
+tried, then an unauthenticated request (public projects). `title` and `description`
+of the MR are added to the review context. The reviewer uses `opencode/big-pickle`
+by default (override with `--model`). An empty diff exits `0` without starting
+OpenCode; git/API errors exit `2`.
 
 GitHub Actions example:
 

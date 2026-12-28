@@ -14,6 +14,7 @@ from opencode import Opencode, opencode
 from opencode.workflows import CodeReviewer, ReviewVerdict, WorkflowConfig
 
 SEVERITY_RANK = {"none": 0, "minor": 1, "major": 2, "critical": 3}
+DEFAULT_REVIEW_MODEL = "opencode/big-pickle"
 
 
 def _usage() -> None:
@@ -125,15 +126,30 @@ def _parse_gitlab_mr_url(url: str) -> tuple[str, str, int]:
     return f"{parts.scheme}://{parts.netloc}", quote("/".join(segments[:marker]), safe=""), iid
 
 
-def _gitlab_token() -> str | None:
-    token = os.environ.get("GITLAB_TOKEN") or os.environ.get("GL_TOKEN")
-    if token and token.strip():
-        return token.strip()
-    try:
-        proc = subprocess.run(["glab", "auth", "token"], capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return proc.stdout.strip() or None
+def _clean_token(value: str) -> str | None:
+    """Accept a single-line token; reject help text printed by some glab versions."""
+    token = value.strip()
+    if token and not any(ch.isspace() for ch in token):
+        return token
+    return None
+
+
+def _gitlab_token(host: str | None = None) -> str | None:
+    token = _clean_token(os.environ.get("GITLAB_TOKEN") or os.environ.get("GL_TOKEN") or "")
+    if token:
+        return token
+    commands = [["glab", "auth", "token"]]
+    if host:
+        commands.append(["glab", "config", "get", "token", "--host", host])
+    for cmd in commands:
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        token = _clean_token(proc.stdout)
+        if token:
+            return token
+    return None
 
 
 def _gitlab_call(
@@ -150,6 +166,14 @@ def _gitlab_call(
         response = client.request(method, url, headers=headers, json=json_body)
         if allow_404 and response.status_code == 404:
             return None
+        if response.status_code == 404 and token is None:
+            print(
+                "GitLab returned 404 (the project may be private). "
+                "Set GITLAB_TOKEN (or GL_TOKEN) with 'read_api' scope "
+                "(or 'api' for --post).",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
         if response.status_code in (401, 403):
             scope = "api" if method == "POST" else "read_api"
             print(
@@ -195,7 +219,7 @@ def _fetch_gitlab_mr(mr_url: str, task: str | None) -> tuple[str, str, str, str 
         print(str(exc), file=sys.stderr)
         raise SystemExit(2) from exc
     base = f"{host}/api/v4/projects/{project}/merge_requests/{iid}"
-    token = _gitlab_token()
+    token = _gitlab_token(urlsplit(host).netloc)
     with httpx.Client(timeout=30.0) as client:
         info_resp = _gitlab_call(client, "GET", base, token)
         assert info_resp is not None
@@ -329,8 +353,13 @@ def _review_main(argv: list[str]) -> None:
         print("No changes to review.")
         raise SystemExit(0)
 
-    with Opencode(directory=str(directory)) as ai:
-        reviewer = CodeReviewer(ai, config=WorkflowConfig(reviewer_model=args.model))
+    # Do not pass directory to Opencode(): client-level location[directory] is
+    # also injected into GET /api/event and can prevent session events from
+    # reaching the SSE watch. CodeReviewer scopes the session and permissions.
+    with Opencode() as ai:
+        reviewer = CodeReviewer(
+            ai, config=WorkflowConfig(reviewer_model=args.model or DEFAULT_REVIEW_MODEL)
+        )
         verdict = reviewer.review_diff(diff, task=task_context, directory=directory)
         cost = sum(s.status().cost for s in reviewer.sessions)
 

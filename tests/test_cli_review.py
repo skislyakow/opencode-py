@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from opencode import ReviewIssue, ReviewVerdict
-from opencode.__main__ import _parse_gitlab_mr_url, main
+from opencode.__main__ import _gitlab_token, _parse_gitlab_mr_url, main
 
 PATCH = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x\n+y\n"
 APPROVED = ReviewVerdict(approved=True, summary="Looks good")
@@ -109,17 +109,19 @@ def test_review_staged(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFi
     main(["review", "--staged", "-t", "Fix bug", "-m", "opencode/big-pickle"])
     assert git_calls == [["git", "diff", "--cached"]]
     assert reviewer_cls.call_args.kwargs["config"].reviewer_model == "opencode/big-pickle"
+    assert fake_reviewer.review_diff.call_args.kwargs["directory"] == Path.cwd().resolve()
     assert fake_reviewer.review_diff.call_args.kwargs["task"] == "Fix bug"
     assert fake_reviewer.review_diff.call_args.args[0] == PATCH
     assert "APPROVED" in capsys.readouterr().out
 
 
 def test_review_base(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    git_calls, _, fake_reviewer, _ = _setup(
+    git_calls, reviewer_cls, fake_reviewer, _ = _setup(
         monkeypatch, git_outputs={("git", "diff", "main...HEAD"): PATCH}
     )
     main(["review", "--base", "main"])
     assert git_calls == [["git", "diff", "main...HEAD"]]
+    assert reviewer_cls.call_args.kwargs["config"].reviewer_model == "opencode/big-pickle"
     assert fake_reviewer.review_diff.call_args.args[0] == PATCH
     assert "Looks good" in capsys.readouterr().out
 
@@ -410,3 +412,36 @@ def test_diff_file_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     _, _, fake_reviewer, _ = _setup(monkeypatch)
     main(["review", "--diff-file", str(diff_path)])
     assert fake_reviewer.review_diff.call_args.args[0] == PATCH
+
+
+def test_gitlab_token_rejects_glab_help_and_uses_host_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GL_TOKEN", raising=False)
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        if cmd[:3] == ["glab", "auth", "token"]:
+            return SimpleNamespace(stdout="USAGE\n  glab auth <command>\n", stderr="")
+        if cmd[:3] == ["glab", "config", "get"]:
+            return SimpleNamespace(stdout="glpat-host-token\n", stderr="")
+        raise AssertionError(f"Unexpected command: {cmd}")
+
+    monkeypatch.setattr("opencode.__main__.subprocess.run", fake_run)
+    assert _gitlab_token("gitlab.example.com") == "glpat-host-token"
+
+
+def test_gitlab_404_without_token_hints_scope(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def handler(method: str, url: str, kwargs: dict[str, Any]) -> httpx.Response:
+        return _response(method, url, status=404, payload={"message": "404 Project Not Found"})
+
+    _, _, _, ai_cls = _setup_gitlab(monkeypatch, handler, token=None)
+    with pytest.raises(SystemExit) as exc:
+        main(["review", "--mr", "https://gl.test/g/p/-/merge_requests/7"])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "private" in err
+    assert "GITLAB_TOKEN" in err
+    ai_cls.assert_not_called()
